@@ -50,3 +50,7 @@ $J --hard 3    # sentences the rules never saw, through the real model (and 0, 2
 ## Built with
 
 Apple's on-device speech recognition and language model, [Gemma 4](https://huggingface.co/mlx-community/gemma-4-e4b-it-4bit) through [MLX Swift](https://github.com/ml-explore/mlx-swift-lm), and the [Supertonic 3](https://huggingface.co/Supertone/supertonic-3) voice through ONNX Runtime. The models are downloaded, not included, and come under their own licences.
+
+## License
+
+Jarvis is under the [MIT License](LICENSE).
