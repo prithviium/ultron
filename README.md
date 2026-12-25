@@ -7,7 +7,8 @@ Press **Option+Space**, talk, and he answers in a small square in the corner. Th
 ## What he does
 
 - **Talks**: "aaj boss ne bahut daanta", "tell me a joke"
-- **Remembers and reminds**: "yaad rakhna ki rent 18000 hai", "remind me at 6 to call Maa", "what are my plans tomorrow"
+- **Knows you**: he remembers your talks and lasting things you tell him ("meri behen doctor hai"), follows "and Messi?" or "how old is he", and forgets when you say "forget that ..."
+- **Notes and reminders**: "yaad rakhna ki rent 18000 hai", "remind me at 6 to call Maa", "what are my plans tomorrow"
 - **Messages** (WhatsApp, or iMessage when you say so): "Rahul ko bolo main late hoon", "koi naya message aaya?"
 - **Opens and closes**: "YouTube kholo", "find my resume pdf", "close Safari"
 - **Changes settings**: volume, brightness, dark mode, Wi-Fi, Bluetooth, music, lock, sleep, restart
@@ -17,7 +18,7 @@ He always asks before sending a message, deleting something, restarting or shutt
 
 ## What leaves your Mac
 
-Only what you ask him to look up: a city (Open-Meteo), a news topic (Google News), a question (Wikipedia and Google News) or a song (YouTube). Messages go through your own WhatsApp or Messages app. Notes are a plain file, `~/Jarvis/Notes.md`; reminders and events go into Apple's own apps.
+Only what you ask him to look up: a city (Open-Meteo), a news topic (Google News), a question (Google News and Wikipedia, or Google News and Tavily if you add a key) or a song (YouTube). Messages go through your own WhatsApp or Messages app. Notes and what he remembers about you are plain files, `~/Jarvis/Notes.md` and `~/Jarvis/Memory.md`, that you can read, change or delete; reminders and events go into Apple's own apps.
 
 ## Set up
 
@@ -28,6 +29,8 @@ You need an Apple silicon Mac with macOS 26 or later, Apple Intelligence turned 
 ./certificate.sh   # optional: macOS then keeps your permissions when you rebuild
 ./build.sh run
 ```
+
+For better answers to questions about the world you can add a free [Tavily](https://app.tavily.com) key (1,000 searches a month, no card) with `./searchkey.sh`. Without it he reads Wikipedia and Google News.
 
 macOS asks for each permission the first time it is needed. WhatsApp needs Accessibility: under "Choose Apps", picking only WhatsApp is enough.
 

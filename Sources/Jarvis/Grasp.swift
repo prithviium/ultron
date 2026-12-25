@@ -44,8 +44,9 @@ enum Grasp {
     return best.isEmpty ? nil : best
   }
 
-  enum Meaning: Equatable { case message(who: String, words: String?), order(Order), talk, unclear }
-  static let rules = """
+  enum Meaning: Equatable { case message(who: String, words: String?), order(Order), lookUp, sum(String), talk, unclear }
+  /// With the day in it, or "the last IPL" means nothing.
+  static var rules: String { """
     You turn what the user says to their Mac assistant into one line: action | name or thing | words. English, Hindi or Hinglish; the start may be cut off and words may be misheard.
     Actions:
     message | person | the words to send, exactly as said, without the request around them (empty if not said yet; "myself" when it is to the user)
@@ -53,14 +54,27 @@ enum Grasp {
     volume_up, volume_down, volume_set | number, mute, unmute, brightness_up, brightness_down, brightness_set | number
     dark_on, dark_off, wifi_on, wifi_off, bluetooth_on, bluetooth_off, pause, resume, next_song, previous_song
     screenshot, lock, sleep, restart, shutdown, battery, time, date, weather | city, news | topic
-    talk: everything else. Feelings, stories, opinions, questions, or something that already happened are talk.
-    Copy names, things and words exactly. Never answer the user.
-    """
+    look_up | a short English web search that stands on its own: any question about facts of the world (people, sport, prices, records, dates, films, places, who, when, how many), and "search it", "check online"
+    calculate | the sum, using only numbers and + - * / ( )
+    talk: everything else. Feelings, stories, opinions, advice, jokes, how things work, the user's own life, or something that already happened are talk.
+    Copy names, things and words exactly, except in look_up. Never answer the user.
+    Today is \(Date().formatted(.dateTime.day().month(.wide).year().locale(Locale(identifier: "en_GB")))). In look_up, turn "last", "this year", "next" into the year.
+    """ }
   static let examples: [(String, String)] = [
     ("Neha ko bol de main nikal gaya hoon", "message | Neha | main nikal gaya hoon"), ("neha message", "message | Neha |"), ("Tell Dad thanks for the money", "message | Dad | thanks for the money"), ("Neha ne mujhe kal message kiya", "talk"), ("mere liye ek message bhej, dawai leni hai", "message | myself | dawai leni hai"),
     ("I can barely hear this", "volume_up"), ("dim it a bit", "brightness_down"), ("Telegram khol", "open | Telegram"), ("Telegram hata", "close | Telegram"), ("Badshah ka kuch chala", "play_song | Badshah"), ("this song is boring, next", "next_song"), ("Pune mein thand hai kya", "weather | Pune"),
-    ("aaj bahut thak gaya", "talk"), ("why is the sky blue", "talk"), ("let my sister know dinner is ready", "message | sister | dinner is ready"), ("text Neha back sure, see you", "message | Neha | sure, see you"), ("kitna charge hai", "battery")]
+    ("aaj bahut thak gaya", "talk"), ("why is the sky blue", "talk"), ("let my sister know dinner is ready", "message | sister | dinner is ready"), ("text Neha back sure, see you", "message | Neha | sure, see you"), ("kitna charge hai", "battery"),
+    ("how tall is Virat", "look_up | Virat Kohli height"), ("petrol kitne ka hai aaj", "look_up | petrol price today India"), ("search online who won the 2011 world cup and tell me", "look_up | 2011 cricket world cup winner"), ("Taj Mahal kab bana tha", "look_up | Taj Mahal year built"),
+    ("what's 15 percent of 640", "calculate | 640*15/100"), ("wow nice", "talk"), ("volume thoda aur badha", "volume_up")]
+  /// The new sentence with what was said just before it.
+  static func inContext(_ said: String, _ past: [Turn]) -> String { past.suffix(2).map { "[user: \($0.you.prefix(160))] [you: \($0.jarvis.prefix(120))] " }.joined() + said }
 
+  /// "kisne Inception banayi thi?", "who won the match": about the world, not about you or him. Such things are read up, never told from the head.
+  static func asksFact(_ t: String) -> Bool {
+    let low = t.lowercased(), n = low.split(separator: " ").count
+    let topical = low.contains(#/\b(?:match|price|rate|score|result|election|ipl|world cup|release|holiday)\b/#) && low.contains(#/\bkya\??$|\?$|^(?:is|are|was|did|does|has|will)\b/#) // "aaj India ka match hai kya"
+    return n > 2 && n < 20 && (topical || low.contains(#/\b(?:who|when|where|which|how (?:many|much|old|tall|high|far|long|big)|what (?:is|was|are|were)|what's|kisne|kab|kahan|kaun|kitn[aei]|kis (?:saal|year|desh|state))\b/#)) && !low.contains(#/\b(?:i|i'm|my|me|mine|we|our|you|your|tu|tum|tera|tere|teri|tujhe|mera|mere|meri|mujhe|maine|main|hum|hamara|apna|apne|yaar|love|life|meaning|joke|should|think|feel|this|that|it)\b/#)
+  }
   /// Reads the model's line. What is not a known action, or names something you did not say, is unclear and does nothing.
   static func read(_ line: String, of said: String) -> Meaning {
     let f = (line.split(separator: "\n").first ?? "").split(separator: "|", omittingEmptySubsequences: false).map { $0.trimmingCharacters(in: .whitespaces) }
@@ -71,13 +85,15 @@ enum Grasp {
     let must: [String: Regex<Substring>] = ["sleep": #/(?i)\b(?:sleep|sula|sulao|sula do|so ja\w*)\b/#, "lock": #/(?i)\b(?:lock|locked)\b/#, "restart": #/(?i)\b(?:restart|reboot)\b/#, "shutdown": #/(?i)\b(?:mac|macbook|laptop|computer|system|pc|shut ?down)\b/#, "wifi_off": #/(?i)\bwi-?fi|internet|net\b/#, "bluetooth_off": #/(?i)\bbluetooth\b/#]
     if let named = must[act], !said.contains(named) { return .talk }
     switch act {
-    case "talk": return .talk
+    case "talk": return asksFact(said) ? .lookUp : .talk
+    case "look_up": return .lookUp
+    case "calculate": return .sum(thing)
     case "message": return .message(who: thing, words: f.count > 2 ? verbatim(f[2...].joined(separator: "|"), in: said) : nil)
     case "open": return on { .open($0) }
     case "close": return on { .quit($0) }
     case "find_file": return on { .find($0) }
     case "play_song": return on { .play($0) }
-    case "web_search": return on { .search($0, youTube: false) }
+    case "web_search": return said.lowercased().contains("google") ? on { .search($0, youTube: false) } : .lookUp // he reads and answers, unless you want the page
     case "youtube_search": return on { .search($0, youTube: true) }
     case "volume_set": return level.map { .order(.volume(.to($0))) } ?? .unclear
     case "brightness_set": return level.map { .order(.brightness(.to($0))) } ?? .unclear

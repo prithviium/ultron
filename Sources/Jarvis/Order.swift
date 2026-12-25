@@ -86,7 +86,10 @@ enum Order: Equatable {
     if groups("(?:play|resume|unpause)(?: (?:it|the |my )?\(song)?)?|\(song) (?:chalu \(kar)|resume \(kar)|play \(kar))") != nil { return .media(.play) }
     if let g = groups("(?:search|look up|find) (?:for )?(.+?) (?:on|in) youtube") ?? groups("(?:search )?youtube (?:pe|par|mein|for) (.+?)(?: (?:search|dhoondo|dhundho|dikhao)(?: \(kar))?)") { return .search(g[0], youTube: true) }
     if let g = groups("play (.+?)(?: (?:on|from|in) (?:youtube|spotify|apple music))?") ?? groups("(?:youtube (?:pe|par) )?(.+?) (?:baja|bajao|baja do|baja de)") ?? groups("youtube (?:pe|par) (.+?) (?:chala|chalao|chala do|chala de|laga|lagao|laga do|laga de)") ?? groups("(.*\\b\(song)) (?:chala|chalao|chala do|chala de|laga|lagao|laga do|laga de)") { return .play(g[0]) }
-    if let g = groups("(?:google|search(?: the web| google| online| the internet)?(?: for)?|look up) (.+?)(?: (?:on google|online|on the web|on the internet))?") ?? groups("(?:google pe |google par )?(.+?) (?:google|search) \(kar)") { return .search(g[0], youTube: false) }
+    if let g = groups("(?:google|search(?: the web| google| online| the internet)?(?: for)?|look up) (.+?)(?: (?:on google|online|on the web|on the internet))?") ?? groups("(?:google pe |google par )?(.+?) (?:google|search) \(kar)") {
+      // "search the web and tell me" wants an answer, not a page; and "it" has to be understood first.
+      if has("tell me|let me know|batao|bata|bata do|answer") || g[0].range(of: "(?i)^(?:(?:and|for|about|the web|online|internet|web|net|pe|it|this|that|him|her|them|uska|uski|iska|yeh|woh)\\b ?)+$", options: .regularExpression) != nil { return nil }
+      return .search(g[0], youTube: false) }
 
     // Apps, sites and folders.
     if let g = groups("(?:open|launch|go to|open up)(?: up)? (.+)") ?? groups("(.+?) (?:khol|kholo|kholna|khol do|khol de|khol dena|open \(kar)|chalu \(kar))") {
@@ -101,6 +104,6 @@ enum Order: Equatable {
   }
 
   static let sites = ["youtube": "https://www.youtube.com", "gmail": "https://mail.google.com", "email": "https://mail.google.com", "google": "https://www.google.com", "github": "https://github.com", "instagram": "https://www.instagram.com", "insta": "https://www.instagram.com", "facebook": "https://www.facebook.com", "twitter": "https://x.com", "x": "https://x.com", "linkedin": "https://www.linkedin.com", "netflix": "https://www.netflix.com", "reddit": "https://www.reddit.com", "amazon": "https://www.amazon.in", "flipkart": "https://www.flipkart.com", "spotify": "https://open.spotify.com", "chatgpt": "https://chatgpt.com", "claude": "https://claude.ai", "googlemaps": "https://maps.google.com", "googledrive": "https://drive.google.com", "drive": "https://drive.google.com", "googledocs": "https://docs.google.com", "googlecalendar": "https://calendar.google.com", "hotstar": "https://www.hotstar.com", "primevideo": "https://www.primevideo.com", "wikipedia": "https://www.wikipedia.org", "whatsappweb": "https://web.whatsapp.com", "vercel": "https://vercel.com"]
-  static let folders = ["downloads": "Downloads", "download": "Downloads", "desktop": "Desktop", "documents": "Documents", "pictures": "Pictures", "movies": "Movies", "home": "", "jarvisnotes": "Jarvis/Notes.md"]
+  static let folders = ["downloads": "Downloads", "download": "Downloads", "desktop": "Desktop", "documents": "Documents", "pictures": "Pictures", "movies": "Movies", "home": "", "jarvisnotes": "Jarvis/Notes.md", "jarvismemory": "Jarvis/Memory.md", "yourmemory": "Jarvis/Memory.md"]
   static let nicknames = ["vscode": "Visual Studio Code", "vs code": "Visual Studio Code", "chrome": "Google Chrome", "edge": "Microsoft Edge", "settings": "System Settings", "system preferences": "System Settings", "word": "Microsoft Word", "powerpoint": "Microsoft PowerPoint"]
 }

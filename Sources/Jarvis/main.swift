@@ -24,7 +24,7 @@ import SwiftUI
   @ObservationIgnored private let talker = LocalTalker()
   @ObservationIgnored private let planner = MacPlanner()
   @ObservationIgnored private let post = MacPost()
-  @ObservationIgnored private lazy var brain = Brain(talker: talker, planner: planner, post: post, hands: MacHands())
+  @ObservationIgnored private lazy var brain = Brain(talker: talker, planner: planner, post: post, hands: MacHands(), memory: .real())
   @ObservationIgnored private var placed = false
   @ObservationIgnored private var leaving: Task<Void, Never>?
   @ObservationIgnored private var watching: Task<Void, Never>?
@@ -48,6 +48,7 @@ import SwiftUI
     }
     post.letGo = { [weak self] in self?.panel.orderOut(nil); self?.panel.orderFrontRegardless() }
     Task { _ = try? await ear.prepare(); ear.people = await post.names(); brain.names = post.known }
+    brain.looking = { [weak self] lang in self?.said = lang == .english ? "Looking it up…" : "Ruk, dekh raha hoon…" }
     watch()
     if let i = CommandLine.arguments.firstIndex(of: "--ask"), i + 1 < CommandLine.arguments.count { show(); typed = CommandLine.arguments[i + 1]; sendTyped() } // for testing
     if !Shortcut.register() { said = "Another app already uses Option+Space, so use the menu bar icon to call me."; show() }
@@ -142,7 +143,7 @@ import SwiftUI
     said = reply.shown; yesNo = reply.yesNo; be(reply.asking ? .asking : .speaking)
     if aloud { await voice.say(reply.spoken, reply.lang) } else if !reply.asking { try? await Task.sleep(for: .seconds(1.3)) }
     if turn == mine, !reply.asking { mood = .waiting; leaveSoon() }
-    if turn == mine { ear.people = await post.names(); brain.names = post.known } // for next time, never while you are about to speak
+    if turn == mine { await brain.reflect(on: text); ear.people = await post.names(); brain.names = post.known } // for next time, never while you are about to speak
   }
   func choose(_ yes: Bool) {
     turn += 1; voice.stop(); yesNo = false; Task { await respond(yes ? "haan" : "nahi", aloud: false) }
@@ -162,13 +163,12 @@ enum Shortcut {
 MainActor.assumeIsolated {
   setbuf(stdout, nil) // so a log shows trouble when it happens
   if CommandLine.arguments.contains("--check") { Check.run(); exit(0) }
-  if CommandLine.arguments.dropFirst().first == "--speak" { Task { await Check.speak(Array(CommandLine.arguments.dropFirst(2))); exit(0) }; dispatchMain() }
   if CommandLine.arguments.contains("--access") { print("microphone:", AVCaptureDevice.authorizationStatus(for: .audio) == .authorized, "reminders:", EKEventStore.authorizationStatus(for: .reminder) == .fullAccess, "calendar:", EKEventStore.authorizationStatus(for: .event) == .fullAccess, "contacts:", CNContactStore.authorizationStatus(for: .contacts) == .authorized, "accessibility:", AXIsProcessTrusted(), "typing:", CGPreflightPostEventAccess()); exit(0) } // never asks
   if CommandLine.arguments.dropFirst().first == "--note-to-self" { Task { await Check.noteToSelf(CommandLine.arguments[2]); exit(0) }; NSApplication.shared.setActivationPolicy(.accessory); NSApplication.shared.run() }
   if CommandLine.arguments.dropFirst().first == "--dry" { Task { await Check.dry(Array(CommandLine.arguments.dropFirst(2))); exit(0) }; NSApplication.shared.setActivationPolicy(.accessory); NSApplication.shared.run() }
   if CommandLine.arguments.dropFirst().first == "--open-chats" { Task { await Check.openChats(); exit(0) }; NSApplication.shared.setActivationPolicy(.accessory); NSApplication.shared.run() }
   if CommandLine.arguments.dropFirst().first == "--hard" { Task { await Check.hard(Int(CommandLine.arguments[2])!); exit(0) }; dispatchMain() }
-  if CommandLine.arguments.dropFirst().first == "--grasp" { Task { await Check.grasp(Array(CommandLine.arguments.dropFirst(2))); exit(0) }; dispatchMain() }
+  if CommandLine.arguments.dropFirst().first == "--follow" { Task { await Check.follow(); exit(0) }; dispatchMain() }
   if CommandLine.arguments.dropFirst().first == "--flow" { Task { await Check.flow(); exit(0) }; dispatchMain() }
   if CommandLine.arguments.dropFirst().first == "--route" { Task { await Check.route(Int(CommandLine.arguments[2])!); exit(0) }; dispatchMain() }
   if CommandLine.arguments.dropFirst().first == "--chat" { Task { await Check.chat(Array(CommandLine.arguments.dropFirst(2))); exit(0) }; dispatchMain() }

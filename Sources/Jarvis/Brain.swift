@@ -22,8 +22,16 @@ private let hindiWords = Set("hata hatao mita mitao doon aaj aana aap aapka aaya
 
 /// One thing that can hold a conversation. The app keeps the last few turns and hands them over.
 protocol Talker: Sendable {
-  /// facts: lines the answer must come from, out of the notebook or, with web, just looked up.
-  func reply(to text: String, in lang: Lang, past: [Turn], facts: [String], web: Bool) async throws -> String
+  /// facts: lines the answer must come from. mind: the time and what he knows about you, to use or not.
+  func reply(to text: String, in lang: Lang, past: [Turn], facts: [String], mind: String) async throws -> String
+  /// A question in any words, as plain English, and what to search for.
+  func plan(_ question: String) async -> (question: String, search: String)
+  func recollect(_ question: String, in lang: Lang) async throws -> String?
+  /// The last sentence with "it" and "he" filled in from the talk before.
+  func standalone(_ said: String, after past: [Turn]) async -> String
+  func learn(from said: String, before: [Turn], today: String) async -> [String]
+  /// The answer to a question from pages just read; nil when it is not there.
+  func tell(_ question: String, from pages: [String], today: String, in lang: Lang) async throws -> String?
   /// The same Hinglish words in Hindi script, for the voice.
   func hindi(_ roman: String) async -> String
   /// "if he's coming" -> "Are you coming?": what to write when you ask him to ask someone.
@@ -31,14 +39,16 @@ protocol Talker: Sendable {
   /// What was meant, as one line for Grasp.read.
   func grasp(_ said: String) async -> String
 }
-struct Turn: Sendable { var you: String, jarvis: String }
+/// meant: your words with "it" and "he" filled in, when that made a difference; what comes next leans on that.
+struct Turn: Sendable, Codable { var you: String, jarvis: String, at = Date(), meant: String? = nil }
 
 /// What he shows and what he says can differ: a list is read in full on screen, a title is spoken in Hindi script.
 struct Reply: Sendable { var shown: String, spoken: String, lang: Lang, asking = false, yesNo = false }
 
 @MainActor final class Brain {
   let talker: Talker, book: Notebook, planner: Planner, post: Post, hands: Hands, now: () -> Date
-  private(set) var past: [Turn] = []
+  let memory: Mind
+  private var past: [Turn] { memory.fresh(now()) }
   /// A question he asked. The next thing you say answers it, or drops it.
   private enum Open { case yes(() async throws -> (String, String)), time(String, Bool), title(Date, Bool), note, reminder, letter(Draft), send(Person, String, Bool), which([URL]), city(Bool) }
   /// A message being put together over several turns. options: people he just offered.
@@ -48,7 +58,7 @@ struct Reply: Sendable { var shown: String, spoken: String, lang: Lang, asking =
   private var open: (Open, Date)?
   var city: String? = UserDefaults.standard.string(forKey: "city") { didSet { UserDefaults.standard.set(city, forKey: "city") } } // yours, for the weather
 
-  init(talker: Talker, book: Notebook = Notebook(), planner: Planner, post: Post, hands: Hands, now: @escaping () -> Date = Date.init) { self.hands = hands; self.post = post; self.talker = talker; self.book = book; self.planner = planner; self.now = now }
+  init(talker: Talker, book: Notebook = Notebook(), planner: Planner, post: Post, hands: Hands, memory: Mind? = nil, now: @escaping () -> Date = Date.init) { self.memory = memory ?? Mind(); self.hands = hands; self.post = post; self.talker = talker; self.book = book; self.planner = planner; self.now = now }
 
   /// What the words alone settle, before any model is asked.
   static func quick(_ text: String) -> String? {
@@ -62,9 +72,9 @@ struct Reply: Sendable { var shown: String, spoken: String, lang: Lang, asking =
     if text.firstMatch(of: #/(?i)\b(reminder|note)\b.*\b(done|finished|complete|delete|remove|cancel|erase|ho gaya|ho gayi|kar diya|kar liya|hata|hatao|mita|mitao)\b|\b(delete|remove|cancel|mark|erase|forget|hata|mita)\b.*\b(reminder|note)\b/#) != nil { return "change" }
     if text.firstMatch(of: #/(?i)\b(any|new|unread|koi|naya|naye|kisi ka)\b.*\b(messages?|msgs?|whats ?apps?)\b|\b(messages?|msgs?)\b.*\b(aaya|aaye|aayi|padho|padh|sunao)\b|\bread\b.*\bmessages?\b|\blast message (from|of)\b|^(?!main)\w+( \w+)? ne kya (bola|likha|bheja|kaha)\b|^what did (?!i\b|you\b|we\b)\w+( \w+)? (say|write|send|text|reply)\b/#) != nil { return "inbox" }
     if text.firstMatch(of: #/(?i)^(what|which|show|list|read|mere|kya)\b.*\b(reminders|plans|meetings|events)\b/#) != nil { return "agenda" }
+    if text.firstMatch(of: #/(?i)^(?:please )?(?:forget (?!it$|it\.$|to\b)|(?:sab(?: kuch)? |yeh |woh )?(?:bhool|bhul) ja\w*(?: (?:ki|sab|jo|yeh|woh)\b.*)?$|(?:delete|clear|erase) your memory)/#) != nil { return "forget" }
+    if text.firstMatch(of: #/(?i)\bwhat (?:do|all do) you (?:know|remember) about (?:me|my)\b|\bmere (?:baare|bare) mein\b.*\b(?:pata|yaad|jaant\w*)\b|\bwhat did (?:we|i) (?:talk|tell|say)\b|\b(?:humne|maine) (?:\w+ ){0,2}kya (?:bataya|bola|kaha|baat)\b|\bdo you remember\b|^(?:do|did|am|where do|what do|who do) i (?!need|have|look|really|even|sound|seem|go now)\w+ \w+|^what(?:'s| is) my (?!problem|fault)\w+|^(?:mera|meri|mere) (?:\w+ ){1,3}(?:kya|kaun|kab|kahan) (?:hai|hain|tha|thi)$|\byaad hai (?:na|kya)\b/#) != nil { return "recall" }
     if Order.readAll(text) != nil { return "mac" }
-    // Facts of the day, not of your life: "iPhone ki price kya hai", but not "mera rent kitna hai".
-    if text.firstMatch(of: #/(?i)\b(price|kimat|keemat|score|who won|kaun jeeta|kisne jeeta|release date)\b/#) != nil, text.firstMatch(of: #/(?i)\b(kya|kitn[aei]|kaun|kab|what|when|who|which|how|is)\b|\?/#) != nil, text.firstMatch(of: #/(?i)\b(i|my|mine|mera|meri|mere|maine|main|mujhe|you|tu|tune)\b/#) == nil { return "web" }
     return nil
   }
 
@@ -79,8 +89,32 @@ struct Reply: Sendable { var shown: String, spoken: String, lang: Lang, asking =
   func answer(_ text: String) async -> Reply {
     let lang = language(of: text), r: Reply
     do { r = try await handle(text, lang) } catch { print("brain: \(error)"); r = sorry(error, lang) }
-    past.append(Turn(you: text, jarvis: r.spoken)); past = past.suffix(12)
+    memory.heard(Turn(you: text, jarvis: r.spoken, at: now(), meant: meaning == text ? nil : meaning))
     return r
+  }
+  private var today: String { let f = DateFormatter(); f.locale = Locale(identifier: "en_US_POSIX"); f.dateFormat = "EEEE d MMMM yyyy"; return f.string(from: now()) }
+  /// What a friend has in mind while talking: the hour, and what he knows about you.
+  private func mind(_ text: String) -> String {
+    let h = Calendar.current.component(.hour, from: now()), part = h < 4 ? "deep night" : h < 7 ? "early morning" : h < 12 ? "morning" : h < 17 ? "afternoon" : h < 21 ? "evening" : "night", known = memory.about(text).map(Notebook.plain)
+    return "It is \(today), \(now().formatted(.dateTime.hour().minute().locale(Locale(identifier: "en_GB")))), \(part)." + (known.isEmpty ? "" : " You remember: " + known.joined(separator: "; "))
+  }
+  /// After he has answered, so it never keeps you waiting. Secrets are not for remembering.
+  func reflect(on text: String) async {
+    guard worthIt, text.split(separator: " ").count > 2, text.firstMatch(of: #/(?i)\b(password|passcode|otp|pin|cvv|card number|aadhaar|upi)\b/#) == nil else { return }
+    let new = await talker.learn(from: text, before: Array(past.dropLast().suffix(1)), today: today); if !new.isEmpty { memory.learn(new, on: now()) }
+  }
+  private var worthIt = false // only when you were telling him something
+  private var meaning = "", lookedUp = false
+  var looking: (Lang) -> Void = { _ in } // tells the window that this takes a few seconds
+
+  /// "forget what I said about the exam", "sab bhool ja"
+  private func forget(_ text: String, _ lang: Lang) -> Reply {
+    if text.contains(#/(?i)\b(everything|all|sab|sab kuch|sabkuch|memory)\b/#) {
+      return ask(.yes { [memory] in memory.forgetAll(); return ("Done. I've forgotten our talks and everything about you. Your notes are still there.", "ठीक है, हमारी बातें और तेरे बारे में सब भूल गया। Notes अभी भी हैं।") }, { var r = say(lang, "Forget everything I know about you, and all our talks?", "तेरे बारे में सब कुछ और हमारी सारी बातें भूल जाऊँ?", asking: true); r.yesNo = true; return r }())
+    }
+    let hit = Notebook.matching(text, in: memory.facts)
+    guard !hit.isEmpty else { return say(lang, "I don't have anything like that in mind.", "ऐसा कुछ मुझे याद ही नहीं है।") }
+    return ask(.yes { [memory] in memory.forget(hit); return ("Forgotten.", "भूल गया।") }, Reply(shown: (lang == .english ? "Forget this?\n" : "Yeh bhool jaoon?\n") + hit.prefix(4).map(Notebook.plain).joined(separator: "\n"), spoken: lang == .english ? "Should I forget this?" : "यह भूल जाऊँ?", lang: lang, asking: true, yesNo: true))
   }
 
   private func say(_ lang: Lang, _ en: String, _ hi: String, asking: Bool = false) -> Reply { let t = lang == .english ? en : hi; return Reply(shown: roman(t), spoken: t, lang: lang, asking: asking) }
@@ -118,44 +152,51 @@ struct Reply: Sendable { var shown: String, spoken: String, lang: Lang, asking =
         if let m = text.firstMatch(of: #/(?i)^(?:no|nope|nahi|nahin|na|wait|change it|actually)?[, ]*(?:instead )?(?:say|write|make it|change it to|bolo|bol|likho|likh)\s+(?:that |ki )?(.+)$/#) { return await check(p, String(m.1), via, lang) }
       }
     }
-    let talker = talker, before = past, quick = Self.quick(text)
+    let talker = talker, before = past, quick = Self.quick(text), wasLookUp = lookedUp; worthIt = false; lookedUp = false; meaning = text
     if quick == "mac" { return try await act(Order.readAll(text)!, lang) }
-    var want = quick ?? "", meant: Grasp.Meaning?
+    var want = quick ?? "", meant: Grasp.Meaning?, whole = text
     if quick == nil {
       // Two opinions at once: the friend's own model on what to do, Apple's on notes, plans and facts.
-      async let kind = Self.want(text), line = talker.grasp(Letter.clean(text))
-      want = await kind; let m = Grasp.read(await line, of: Letter.clean(text)); meant = m
+      let said = Letter.clean(text), leans = !before.isEmpty && (text.split(separator: " ").count <= 7 || text.contains(#/(?i)\b(it|its|he|she|his|her|him|they|them|their|that|this|there|same|again|uska|uski|uske|usne|usko|iska|iski|unka|unki|wahan|woh|wo|yeh|phir se|search|online)\b/#))
+      async let kind = Self.want(text)
+      whole = leans && (!text.contains(#/(?i)\b(?:i|i'm|my|mera|meri|mere|main|mujhe|maine)\b/#) || text.contains(#/(?i)\b(?:he|she|him|her|it|that|uska|uski|usne|usko|search)\b/#)) ? Letter.clean(await talker.standalone(Letter.clean(text, message: true), after: before)) : said // with its "and": "and Messi?"
+      // "and Messi?" after a question about the world is that question again, about Messi.
+      if wasLookUp, let last = before.last, let m = whole.wholeMatch(of: #/(?i)(?:what about|how about|and|aur) (.{2,40}?)\??/#) { whole = "\(last.meant ?? last.you) (the same question, but about \(m.1))"; meaning = whole; return try await lookUp(whole, lang) }
+      if whole != said { print("meant: \(whole)"); meaning = whole }
+      let m = Grasp.read(await talker.grasp(whole), of: whole); want = await kind; meant = if case .message = m, whole != said { nil } else { m }
       switch m {
       case .message: want = "message"
       case .order(let o):
         let named = text.contains(#/(?i)\b(message|msg|whats ?app)\b/#) && Grasp.person(in: text, names) != nil // "to Rahul on WhatsApp" opens nothing
         let looksUp = if case .search = o { !text.lowercased().contains(#/google|search|youtube/#) } else { false } // he answers questions himself
         if named { want = "message"; meant = nil } else if !looksUp && !["remind", "note"].contains(want) { return try await act([o], lang) }
+      // Your own notes come first when one is about it ("mera rent kitna hai"); the rest of the world is looked up.
+      case .lookUp: if !["remind", "note", "agenda"].contains(want), !(text.contains(#/(?i)\b(my|mine|mera|meri|mere|maine|i)\b/#) && (want == "recall" || !Notebook.matching(text, in: book.notes).isEmpty)) { return try await lookUp(whole, lang) }
+      case .sum(let sum): if let n = Web.sum(sum) { return say(lang, "That's \(n).", "\(n) होता है।") }
       case .talk: if ["open", "control", "files", "message"].contains(want) { want = "chat" }
-      case .unclear: break
+      case .unclear: if ["chat", "recall", "web"].contains(want), Grasp.asksFact(whole) { return try await lookUp(whole, lang) }
       }
     }
-    let settled = want
-    let talk = Task { settled == "chat" ? try await talker.reply(to: text, in: lang, past: before, facts: [], web: false) : "" }
     // "Mera rent kitna hai?" sounds like chat; it is a question for the notebook when a note is about it.
-    if ["chat", "web", "control"].contains(want), text.contains("?") || text.lowercased().contains(#/\b(kya|kitn[aei]|kab|kahan|kaun|kis|what|when|where|who|which|how much|how many)\b/#), !Notebook.matching(text, in: book.notes).isEmpty { want = "recall" }
-    if want != "chat" { talk.cancel() }
+    if ["chat", "control"].contains(want), text.contains("?") || text.lowercased().contains(#/\b(kya|kitn[aei]|kab|kahan|kaun|kis|what|when|where|who|which|how much|how many)\b/#), !Notebook.matching(text, in: book.notes).isEmpty { want = "recall" }
     switch want {
-    case "chat": let t = try await talk.value; return Reply(shown: roman(t), spoken: t, lang: lang)
+    case "forget": return forget(text, lang)
+    case "chat": worthIt = true; let t = try await talker.reply(to: text, in: lang, past: before, facts: [], mind: mind(text)); return Reply(shown: roman(t), spoken: t, lang: lang)
     case "note":
       let what = strip(text, "note")
       return what.isEmpty ? ask(.note, say(lang, "Sure, what should I write down?", "हाँ बोल, क्या लिखूँ?", asking: true)) : try await write(what, lang)
     case "recall":
       let all = book.notes, close = Notebook.matching(text, in: all)
       // shortcut: the notes that match, plus the newest 30; when there are hundreds, search them properly.
-      let facts = close + all.suffix(30).filter { !close.contains($0) }
-      let t = try await talker.reply(to: text, in: lang, past: before, facts: facts.map(Notebook.plain), web: false); return Reply(shown: roman(t), spoken: t, lang: lang)
+      let facts = (close + all.suffix(30).filter { !close.contains($0) } + memory.about(text)).map(Notebook.plain) + memory.talks(text, now())
+      if facts.isEmpty { return say(lang, "Nothing yet, honestly. Tell me a bit about yourself?", "सच बोलूँ तो अभी कुछ नहीं पता। थोड़ा अपने बारे में बता?") } // never make something up about you
+      let t = try await talker.reply(to: text, in: lang, past: before, facts: facts, mind: ""); return Reply(shown: roman(t), spoken: t, lang: lang)
     case "remind": return try await remind(text, lang)
     case "agenda": return try await agenda(text, lang)
     case "change": return try await change(text, lang)
     case "message": return try await message(text, meant, lang)
     case "inbox": return try await inbox(text, lang)
-    case "web": return try await lookUp(text, lang)
+    case "web": return try await lookUp(whole, lang)
     case "files": return try await act([.find(text.replacing(#/(?i)^(?:(?:please|can you|find|search|for|locate|where|is|are|show|me|get)\b\s*)+|\s+(?:dhoond\w*|dhund\w*|dikha\w*|find|do|de|karo|kar|kahan|hai)\b.*$|[.!?]/#, with: ""))], lang)
     // shortcut: no clicking or typing inside other apps; that needs Accessibility for each one, which you gave for WhatsApp only.
     default: return say(lang, "I can't do that one. I can open apps, files and websites, and change volume, brightness, music, dark mode, Wi-Fi and Bluetooth.", "यह मुझसे नहीं होगा। मैं apps, files और websites खोल सकता हूँ, और volume, brightness, music, dark mode, Wi-Fi और Bluetooth बदल सकता हूँ।")
@@ -264,10 +305,10 @@ struct Reply: Sendable { var shown: String, spoken: String, lang: Lang, asking =
   private func fill(_ d: Draft, _ text: String, _ lang: Lang) async throws -> Reply {
     let c = Letter.clean(text), via = d.via || Letter.read(c)?.viaMessages == true, people = try await post.people(whatsApp: !via)
     if !d.options.isEmpty {
-      if let n = Self.ordinal(c, d.options.count) { return try await go(d.options[n], d.text, via, lang) }
-      if d.options.count == 1, Self.isYes(text) { return try await go(d.options[0], d.text, via, lang) }
-      if case .one(let p) = pick(c, from: d.options) { return try await go(p, d.text, via, lang) }
-      if let p = d.options.first(where: { o in o.mark.map { text.lowercased().contains($0.lowercased()) } ?? false }) { return try await go(p, d.text, via, lang) }
+      if let n = Self.ordinal(c, d.options.count) { return await go(d.options[n], d.text, via, lang) }
+      if d.options.count == 1, Self.isYes(text) { return await go(d.options[0], d.text, via, lang) }
+      if case .one(let p) = pick(c, from: d.options) { return await go(p, d.text, via, lang) }
+      if let p = d.options.first(where: { o in o.mark.map { text.lowercased().contains($0.lowercased()) } ?? false }) { return await go(p, d.text, via, lang) }
     }
     if let l = Letter.read(c) {
       let (who, words) = l.split(people), hit = person(who, people)
@@ -434,13 +475,36 @@ struct Reply: Sendable { var shown: String, spoken: String, lang: Lang, asking =
     let (shown, spoken) = Web.say(try JSONDecoder().decode(Web.Sky.self, from: try await hands.fetch(Web.forecast(p))), at: p.name, tomorrow: tomorrow, lang)
     return Reply(shown: shown, spoken: spoken, lang: lang)
   }
-  /// A question about the world: an encyclopedia and today's headlines are read first, then he answers from them.
-  private func lookUp(_ text: String, _ lang: Lang) async throws -> Reply {
-    let q = Web.topic(text), day = Date.FormatStyle.dateTime.day().month().year().locale(Locale(identifier: "en_GB"))
-    async let wiki = try? hands.fetch(Web.facts(q)), rss = try? hands.fetch(Web.news(q))
-    let facts = (await wiki.map(Web.extracts) ?? []) + (await rss.map { Web.headlines($0).prefix(12).sorted { $0.day > $1.day }.prefix(6).map { "News, \($0.day.formatted(day)): \($0.title)" } } ?? [])
-    guard !facts.isEmpty else { return say(lang, "I looked, but found nothing solid on that. Say \"google\" and I'll open a search.", "देखा, पर पक्का कुछ नहीं मिला। बोल तो Google पर खोल दूँ।") }
-    let t = try await talker.reply(to: text, in: lang, past: [], facts: ["Today is \(now().formatted(day))"] + facts, web: true); return Reply(shown: roman(t), spoken: t, lang: lang)
+  /// A question about the world: today's headlines and whole encyclopedia pages are read, and he answers from the parts that are about it.
+  private func lookUp(_ asked: String, _ lang: Lang) async throws -> Reply {
+    let (question, search) = Web.nextMatch(await talker.plan(asked)), query = Web.dated(search, now())
+    let day = Date.FormatStyle.dateTime.day().month().year().locale(Locale(identifier: "en_GB")), hands = hands
+    lookedUp = true; meaning = question; looking(lang)
+    print("look up: \(question) | \(query)")
+    @Sendable func headlines(_ words: String) async -> [String] { (try? await hands.fetch(Web.news(words))).map { Web.headlines($0).prefix(12).sorted { $0.day > $1.day }.prefix(7).map { "News, \($0.day.formatted(day)): \($0.title)" } } ?? [] }
+    let other = Web.dated(question, now())
+    async let one = headlines(query), two = headlines(other)
+    let news = (await one + two).reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } } // these have the newest numbers
+    // A real search when there is a key, else whole encyclopedia pages; and once more in other words.
+    let daily = Web.daily(question + " " + query)
+    for words in [query, other] {
+      var read = await hands.search(words, fresh: daily && words == query) ?? []
+      if read.isEmpty {
+        let titles = Array(Web.found((try? await hands.fetch(Web.titles(words))) ?? Data()).prefix(3))
+        let texts = await withTaskGroup(of: (Int, String).self) { g in
+          for (i, t) in titles.enumerated() { g.addTask { (i, (try? await hands.fetch(Web.article(t))).map(Web.text) ?? "") } }
+          return await g.reduce(into: [Int: String]()) { $0[$1.0] = $1.1 }
+        }
+        read = Web.passages(titles.enumerated().map { (title: $0.element, text: texts[$0.offset] ?? "") }.filter { !$0.text.isEmpty }, for: question + " " + query, now: now())
+      }
+      if read.isEmpty, news.isEmpty { throw Cannot(en: "I couldn't reach the internet for that. Everything else still works.", hi: "Internet तक पहुँच नहीं पाया। बाकी सब चल रहा है।") }
+      if let t = try await talker.tell(question, from: news + read, today: today, in: lang), Web.possible(t, question, now()) { return Reply(shown: roman(t), spoken: t, lang: lang) }
+    }
+    let google: Open = .yes { try await hands.open(Web.search(query)); return ("Here you go.", "यह ले, खोल दिया।") }
+    if !Web.changes(question + " " + query), let t = try await talker.recollect(question, in: lang) { // like anyone: "I think it's him, but I'm not sure"
+      return ask(google, Reply(shown: roman(t) + (lang == .english ? "\nThat's from memory, I couldn't confirm it. Check Google?" : "\nYaad se bata raha hoon, pakka nahi mila. Google pe dekhein?"), spoken: t + (lang == .english ? " That's from memory. Should I check Google?" : " याद से बता रहा हूँ, पक्का नहीं मिला। Google पर देखें?"), lang: lang, asking: true, yesNo: true))
+    }
+    return ask(google, { var r = say(lang, "I read a few pages but the answer wasn't in them. Open Google for it?", "कुछ pages पढ़े, पर पक्का जवाब नहीं मिला। Google पर खोल दूँ?", asking: true); r.yesNo = true; return r }())
   }
 
   private func sorry(_ e: Error, _ lang: Lang) -> Reply {

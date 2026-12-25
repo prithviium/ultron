@@ -5,8 +5,6 @@ import Foundation
 /// mark: the time on the chat, only when two chats carry the same name, so they can be told apart.
 struct Person: Sendable, Equatable { var name: String, handles: [String] = [], mark: String? = nil; var label: String { mark.map { "\(name) (\($0))" } ?? name } }
 
-/// Which person was meant? An exact name wins. "Rahul" also finds "Rahul Sharma", and a misheard "Raahul" the closest name, but two
-/// candidates are always asked about, never guessed.
 func far(_ a: String, _ b: String) -> Int { // edits between two words
   let a = Array(a), b = Array(b); guard !a.isEmpty, !b.isEmpty else { return max(a.count, b.count) }
   var row = Array(0...b.count)
@@ -23,6 +21,8 @@ func guess(_ said: String, from people: [Person]) -> Person? {
   }
   return best?.0
 }
+/// Which person was meant? An exact name wins. "Rahul" also finds "Rahul Sharma", and a misheard "Raahul" the closest name, but two
+/// candidates are always asked about, never guessed.
 enum Pick: Equatable { case one(Person), many([String]), none }
 func pick(_ said: String, from people: [Person]) -> Pick {
   func squash(_ t: String) -> String { String(t.lowercased().folding(options: .diacriticInsensitive, locale: nil).filter { $0.isLetter || $0.isNumber }) }

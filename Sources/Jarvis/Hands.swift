@@ -17,6 +17,9 @@ struct Cannot: Error { let en: String, hi: String }
   func find(_ name: String) async throws -> [URL]
   func newest(screenshot: Bool) async -> URL?
   func fetch(_ url: URL) async throws -> Data
+  /// A real web search, when you gave him a (free) key for one; nil without a key or when the month's searches are used up.
+  /// fresh: only pages of the last week, for prices, scores and the like.
+  func search(_ query: String, fresh: Bool) async -> [String]?
 }
 
 @MainActor final class MacHands: Hands {
@@ -152,6 +155,17 @@ let nothing = Cannot(en: "Nothing is playing that I can control.", hi: "कु�
     var r = URLRequest(url: url, timeoutInterval: 8); r.setValue("Mozilla/5.0 (Macintosh)", forHTTPHeaderField: "User-Agent"); r.setValue("en-IN,en", forHTTPHeaderField: "Accept-Language")
     guard let (d, a) = try? await Self.net.data(for: r), (a as? HTTPURLResponse)?.statusCode == 200 else { throw Cannot(en: "I couldn't reach the internet for that. Everything else still works.", hi: "Internet तक पहुँच नहीं पाया। बाकी सब चल रहा है।") }
     return d
+  }
+  /// Tavily: 1,000 searches a month for nothing. Only the search words go there. The key is read from a file only you can open (./searchkey.sh).
+  func search(_ query: String, fresh: Bool) async -> [String]? {
+    guard let key = try? String(contentsOf: .applicationSupportDirectory.appending(path: "Jarvis/search.key"), encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines), !key.isEmpty else { return nil }
+    var r = URLRequest(url: URL(string: "https://api.tavily.com/search")!, timeoutInterval: 8); r.httpMethod = "POST"
+    r.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization"); r.setValue("application/json", forHTTPHeaderField: "Content-Type")
+    var ask: [String: Any] = ["query": query, "max_results": 6, "search_depth": "basic", "include_published_date": true]; if fresh { ask["time_range"] = "week" }
+    r.httpBody = try? JSONSerialization.data(withJSONObject: ask)
+    guard let (d, a) = try? await Self.net.data(for: r), let code = (a as? HTTPURLResponse)?.statusCode else { return nil }
+    if code != 200 { print("search: answered \(code)"); return nil }
+    return Web.results(d)
   }
   private static let net = URLSession(configuration: .ephemeral) // keeps no cookies and no history
 }
