@@ -1,0 +1,465 @@
+import Foundation
+import FoundationModels
+
+/// What you want, decided by Apple's built-in model before anything else happens. Small talk never reaches a tool, and a request never
+/// gets a "done" that nobody did.
+@Generable struct Want {
+  static let kinds = ["chat", "note", "recall", "remind", "agenda", "change", "message", "inbox", "open", "control", "files", "web"]
+  @Guide(description: "chat = talk, feelings, greetings, stories about their day, jokes, opinions, general questions; note = user asks to remember or note something; recall = user asks what they told you earlier, or for a fact about their own life; remind = user wants a reminder at a time or something added to the calendar; agenda = user asks what reminders, meetings or plans they have; change = user says a reminder is done, or wants a reminder or note deleted; message = send a WhatsApp or iMessage; inbox = user asks for new messages, or what someone wrote to them; open = open an app or website; control = click, type, change a setting or do steps inside an app; files = find a file; web = news, weather, current facts", .anyOf(kinds))
+  var kind: String
+}
+
+enum Lang: String { case hinglish, english }
+
+/// Hindi or English? Decided in code from the words, so the answer always comes back in the language you used.
+func language(of text: String) -> Lang {
+  if text.unicodeScalars.contains(where: { (0x900...0x97F).contains($0.value) }) { return .hinglish }
+  if text.lowercased().contains(#/\b(?:kar|khol|laga|chala|baja|bata|bhej|hata|suna|dikha|badha) (?:do|de|dena)\b/#) { return .hinglish }
+  let words = text.lowercased().split(whereSeparator: { !$0.isLetter }).map(String.init), hindi = words.filter(hindiWords.contains).count
+  return hindi >= 2 || (hindi == 1 && words.count <= 3) ? .hinglish : .english
+}
+private let hindiWords = Set("hata hatao mita mitao doon aaj aana aap aapka aaya abhi accha acha achha arey arre aur bahut bajao baje bana banao bata batao bhai bhi bohot bol bola bolo chai chal chalo daanta dena der dikhao dil dilana diya dost ek fir gaya gaye gayi ghar gussa haan hai hain ho hoga hoo hoon hu hua hui hum humein hun jaana jaldi jana jhagda ka kaam kab kaha kahan kaisa kaise kaisi kal kar karna karo karu karun kaun ke kha khana khol kholo ki kitna kitne kiya ko kuch kya kyu kyun lag laga lagta lekin lena liya maa mai main mat mei mein mera mere meri mujhe mujhko mummy na nahi nahin ne neend papa pata pe phir raat raha rahe rahi rakhna saamne sab sabke sabko samajh shaam shukriya subah sun suna sunao tera tere teri tha thak theek thi thik thoda toh tu tujhe tum tumhara tumhe wala wali ya yaad yaar zyada".split(separator: " ").map(String.init))
+
+/// One thing that can hold a conversation. The app keeps the last few turns and hands them over.
+protocol Talker: Sendable {
+  /// facts: lines the answer must come from, out of the notebook or, with web, just looked up.
+  func reply(to text: String, in lang: Lang, past: [Turn], facts: [String], web: Bool) async throws -> String
+  /// The same Hinglish words in Hindi script, for the voice.
+  func hindi(_ roman: String) async -> String
+  /// "if he's coming" -> "Are you coming?": what to write when you ask him to ask someone.
+  func question(_ about: String) async -> String
+  /// What was meant, as one line for Grasp.read.
+  func grasp(_ said: String) async -> String
+}
+struct Turn: Sendable { var you: String, jarvis: String }
+
+/// What he shows and what he says can differ: a list is read in full on screen, a title is spoken in Hindi script.
+struct Reply: Sendable { var shown: String, spoken: String, lang: Lang, asking = false, yesNo = false }
+
+@MainActor final class Brain {
+  let talker: Talker, book: Notebook, planner: Planner, post: Post, hands: Hands, now: () -> Date
+  private(set) var past: [Turn] = []
+  /// A question he asked. The next thing you say answers it, or drops it.
+  private enum Open { case yes(() async throws -> (String, String)), time(String, Bool), title(Date, Bool), note, reminder, letter(Draft), send(Person, String, Bool), which([URL]), city(Bool) }
+  /// A message being put together over several turns. options: people he just offered.
+  struct Draft { var person: Person?, text: String?, via = false, options: [Person] = [] }
+  var names: [Person] = [] // the people he knows, kept from the last look
+  private var lastPerson: Person? // "tell her I'm late"
+  private var open: (Open, Date)?
+  var city: String? = UserDefaults.standard.string(forKey: "city") { didSet { UserDefaults.standard.set(city, forKey: "city") } } // yours, for the weather
+
+  init(talker: Talker, book: Notebook = Notebook(), planner: Planner, post: Post, hands: Hands, now: @escaping () -> Date = Date.init) { self.hands = hands; self.post = post; self.talker = talker; self.book = book; self.planner = planner; self.now = now }
+
+  /// What the words alone settle, before any model is asked.
+  static func quick(_ text: String) -> String? {
+    let c = Letter.clean(text)
+    if c.firstMatch(of: #/(?i)^(?!mujh|sab|us\b|un\b|in|is|ham|hum|kis)\w+( \w+)? ko (ek )?(whatsapp |message |pe )*(bol|bata|keh|message|msg|likh)(?!a\b|i\b)/#) != nil { return "message" } // "Rahul ko bolo ..."
+    // "tell Rahul ...", "ask Maa ...", "send hi to Priya", but not "tell me a joke" or "ask me anything".
+    if c.firstMatch(of: #/(?i)^(?:(?:tell|ask|message|msg|text|whats ?app|ping) (?!me\b|us\b|you\b|it\b|a\b|an\b|the\b|my\b|your|some|any|every|more\b|what|why|how|which|when|where|who|that\b|about\b|if\b|to\b|is\b|pe\b|par\b|kholo|khol\b|band\b|open\b|aaya|kar)\w+|(?:message|msg|text|whats ?app) (?:me|myself)\b|(?:send|write|drop) .+ to (?!me\b|do\b)\w+|(?:tell|ask) my \w+ )/#) != nil { return "message" }
+    if c.firstMatch(of: #/(?i)^(?:send|write|drop|bhejo?|reply)\b.*\b(?:message|msg|whats ?app|text|to)\b|^(?:ek )?(?:message|msg|whats ?app) (?:bhej|kar|send|likh)|^(?:usko|unko) (?:bolo|bol do|bata do|message|msg|whats ?app)|^\w+( \w+)? ko .*\bbhej(o|na| do| de| dena)\b/#) != nil { return "message" }
+    if text.firstMatch(of: #/(?i)^(please )?(note down\b|note kar|yaad rakh|likh (lo|le|na)\b|likhna |remember (that|my)\b)/#) != nil { return "note" }
+    if text.firstMatch(of: #/(?i)^(please )?remind me\b|\byaad dila/#) != nil { return "remind" }
+    if text.firstMatch(of: #/(?i)\b(reminder|note)\b.*\b(done|finished|complete|delete|remove|cancel|erase|ho gaya|ho gayi|kar diya|kar liya|hata|hatao|mita|mitao)\b|\b(delete|remove|cancel|mark|erase|forget|hata|mita)\b.*\b(reminder|note)\b/#) != nil { return "change" }
+    if text.firstMatch(of: #/(?i)\b(any|new|unread|koi|naya|naye|kisi ka)\b.*\b(messages?|msgs?|whats ?apps?)\b|\b(messages?|msgs?)\b.*\b(aaya|aaye|aayi|padho|padh|sunao)\b|\bread\b.*\bmessages?\b|\blast message (from|of)\b|^(?!main)\w+( \w+)? ne kya (bola|likha|bheja|kaha)\b|^what did (?!i\b|you\b|we\b)\w+( \w+)? (say|write|send|text|reply)\b/#) != nil { return "inbox" }
+    if text.firstMatch(of: #/(?i)^(what|which|show|list|read|mere|kya)\b.*\b(reminders|plans|meetings|events)\b/#) != nil { return "agenda" }
+    if Order.readAll(text) != nil { return "mac" }
+    // Facts of the day, not of your life: "iPhone ki price kya hai", but not "mera rent kitna hai".
+    if text.firstMatch(of: #/(?i)\b(price|kimat|keemat|score|who won|kaun jeeta|kisne jeeta|release date)\b/#) != nil, text.firstMatch(of: #/(?i)\b(kya|kitn[aei]|kaun|kab|what|when|who|which|how|is)\b|\?/#) != nil, text.firstMatch(of: #/(?i)\b(i|my|mine|mera|meri|mere|maine|main|mujhe|you|tu|tune)\b/#) == nil { return "web" }
+    return nil
+  }
+
+  static func want(_ text: String) async -> String {
+    if let q = quick(text) { return q }
+    // Measured on everyday lines (--route). Naming more examples here made it worse.
+    let s = LanguageModelSession(instructions: "Decide what the user wants from their personal assistant on a Mac. They speak English, Hindi and Hinglish. Most of the time they are just talking to a friend.")
+    // Unsure or blocked: just talk. Talking never does any harm.
+    return (try? await s.respond(to: text, generating: Want.self, options: GenerationOptions(temperature: 0)).content.kind) ?? "chat"
+  }
+
+  func answer(_ text: String) async -> Reply {
+    let lang = language(of: text), r: Reply
+    do { r = try await handle(text, lang) } catch { print("brain: \(error)"); r = sorry(error, lang) }
+    past.append(Turn(you: text, jarvis: r.spoken)); past = past.suffix(12)
+    return r
+  }
+
+  private func say(_ lang: Lang, _ en: String, _ hi: String, asking: Bool = false) -> Reply { let t = lang == .english ? en : hi; return Reply(shown: roman(t), spoken: t, lang: lang, asking: asking) }
+  private func ask(_ q: Open, _ r: Reply) -> Reply { open = (q, now()); return r }
+
+  private func handle(_ text: String, _ lang: Lang) async throws -> Reply {
+    let waiting = open.flatMap { now().timeIntervalSince($0.1) < 120 ? $0.0 : nil }; open = nil
+    if let waiting {
+      if Self.isNo(text) { return say(lang, "Okay, leaving it.", "ठीक है, रहने देते हैं।") }
+      switch waiting {
+      case .yes(let act): if Self.isYes(text) { let (en, hi) = try await act(); return say(language(of: past.last?.you ?? text), en, hi) }
+      case .time(let title, let event): if let d = When.find(in: text, now: now()).date { return try await plan(title, d, event, lang) }
+      case .title(let d, let event): return try await plan(strip(text, "remind"), d, event, lang)
+      case .note: return try await write(text, lang)
+      case .reminder: return try await remind(text, lang)
+      case .which(let urls):
+        let count = Self.ordinal(text, urls.count)
+        if let u = count.flatMap({ urls.indices.contains($0) ? urls[$0] : nil }) ?? urls.first(where: { if case .one(let p) = pick(text, from: urls.map { Person(name: $0.deletingPathExtension().lastPathComponent) }) { $0.deletingPathExtension().lastPathComponent == p.name } else { false } }) ?? (Self.isYes(text) && urls.count == 1 ? urls[0] : nil) { return try await show(u, lang) }
+      case .city(let tomorrow): if Self.quick(text) == nil, text.split(separator: " ").count <= 4 { return try await weather(text.replacing(#/(?i)^(?:in|at|i live in|main)\s+|\s+(?:mein|me|main|ka|ki|hai|hoon|rehta|rehti)\b.*$|[.!?]/#, with: ""), tomorrow, lang) }
+      case .letter(let d): return try await fill(d, text, lang)
+      case .send(let p, let words, let via):
+        let c = Letter.clean(text), rest = c.replacing(#/(?i)^(?:no|nope|nahi|nahin|na|not (?:him|her))[, ]+/#, with: ""), l = Letter.read(rest), people = l == nil ? [] : try await post.people(whatsApp: !via), to = l.map { person($0.split(people).who, people) }
+        let again = l?.split(people).text == nil && rest.contains(#/(?i)^(?:(?:yes|yeah|haan|ok|okay)[, ]+)?(?:send|bhej)/#) // "yes, send it to Rahul"
+        if Self.isYes(text) || c.wholeMatch(of: #/(?i)(?:(?:yes|yeah|yep|haan|han|ji|ok|okay|sure)[,. ]+)*(?:send|bhej|bhejo|send kar|bhej hi)(?: (?:it|this|that|do|de|dena|dijiye|now|na|away))*/#) != nil || (again && rest == c && to == .one(p)) {
+          if via { try await post.iMessage(words, to: p) } else { try await post.whatsApp(words, to: p) }
+          lastPerson = p
+          let l = language(of: past.last { language(of: $0.you) == .hinglish }?.you ?? text) == .hinglish && lang == .hinglish ? Lang.hinglish : lang
+          return Reply(shown: l == .english ? "Sent to \(p.name)." : "Bhej diya \(p.name) ko.", spoken: l == .english ? "Sent." : "भेज दिया।", lang: l)
+        }
+        // "no, send it to Maa" / "nahi, Maa ko": the same words, someone else.
+        let other = rest.replacing(#/(?i)^(?:to|for) | ko$/#, with: "")
+        if again, let l { return try await address(l.split(people).who, words, via, lang) }
+        if case .one = pick(other, from: try await post.people(whatsApp: !via)), other.split(separator: " ").count <= 3 { return try await address(other, words, via, lang) }
+        // "nahi, bolo kal aaunga" / "no, say I'll come tomorrow": the same person, new words.
+        if let m = text.firstMatch(of: #/(?i)^(?:no|nope|nahi|nahin|na|wait|change it|actually)?[, ]*(?:instead )?(?:say|write|make it|change it to|bolo|bol|likho|likh)\s+(?:that |ki )?(.+)$/#) { return await check(p, String(m.1), via, lang) }
+      }
+    }
+    let talker = talker, before = past, quick = Self.quick(text)
+    if quick == "mac" { return try await act(Order.readAll(text)!, lang) }
+    var want = quick ?? "", meant: Grasp.Meaning?
+    if quick == nil {
+      // Two opinions at once: the friend's own model on what to do, Apple's on notes, plans and facts.
+      async let kind = Self.want(text), line = talker.grasp(Letter.clean(text))
+      want = await kind; let m = Grasp.read(await line, of: Letter.clean(text)); meant = m
+      switch m {
+      case .message: want = "message"
+      case .order(let o):
+        let named = text.contains(#/(?i)\b(message|msg|whats ?app)\b/#) && Grasp.person(in: text, names) != nil // "to Rahul on WhatsApp" opens nothing
+        let looksUp = if case .search = o { !text.lowercased().contains(#/google|search|youtube/#) } else { false } // he answers questions himself
+        if named { want = "message"; meant = nil } else if !looksUp && !["remind", "note"].contains(want) { return try await act([o], lang) }
+      case .talk: if ["open", "control", "files", "message"].contains(want) { want = "chat" }
+      case .unclear: break
+      }
+    }
+    let settled = want
+    let talk = Task { settled == "chat" ? try await talker.reply(to: text, in: lang, past: before, facts: [], web: false) : "" }
+    // "Mera rent kitna hai?" sounds like chat; it is a question for the notebook when a note is about it.
+    if ["chat", "web", "control"].contains(want), text.contains("?") || text.lowercased().contains(#/\b(kya|kitn[aei]|kab|kahan|kaun|kis|what|when|where|who|which|how much|how many)\b/#), !Notebook.matching(text, in: book.notes).isEmpty { want = "recall" }
+    if want != "chat" { talk.cancel() }
+    switch want {
+    case "chat": let t = try await talk.value; return Reply(shown: roman(t), spoken: t, lang: lang)
+    case "note":
+      let what = strip(text, "note")
+      return what.isEmpty ? ask(.note, say(lang, "Sure, what should I write down?", "हाँ बोल, क्या लिखूँ?", asking: true)) : try await write(what, lang)
+    case "recall":
+      let all = book.notes, close = Notebook.matching(text, in: all)
+      // shortcut: the notes that match, plus the newest 30; when there are hundreds, search them properly.
+      let facts = close + all.suffix(30).filter { !close.contains($0) }
+      let t = try await talker.reply(to: text, in: lang, past: before, facts: facts.map(Notebook.plain), web: false); return Reply(shown: roman(t), spoken: t, lang: lang)
+    case "remind": return try await remind(text, lang)
+    case "agenda": return try await agenda(text, lang)
+    case "change": return try await change(text, lang)
+    case "message": return try await message(text, meant, lang)
+    case "inbox": return try await inbox(text, lang)
+    case "web": return try await lookUp(text, lang)
+    case "files": return try await act([.find(text.replacing(#/(?i)^(?:(?:please|can you|find|search|for|locate|where|is|are|show|me|get)\b\s*)+|\s+(?:dhoond\w*|dhund\w*|dikha\w*|find|do|de|karo|kar|kahan|hai)\b.*$|[.!?]/#, with: ""))], lang)
+    // shortcut: no clicking or typing inside other apps; that needs Accessibility for each one, which you gave for WhatsApp only.
+    default: return say(lang, "I can't do that one. I can open apps, files and websites, and change volume, brightness, music, dark mode, Wi-Fi and Bluetooth.", "यह मुझसे नहीं होगा। मैं apps, files और websites खोल सकता हूँ, और volume, brightness, music, dark mode, Wi-Fi और Bluetooth बदल सकता हूँ।")
+    }
+  }
+
+  private func remind(_ text: String, _ lang: Lang) async throws -> Reply {
+    let w = When.find(in: text, now: now()), title = strip(w.rest, "remind"), low = text.lowercased()
+    let event = low.contains("calendar") || (low.contains(#/\b(meeting|appointment|event)\b/#) && !low.contains(#/remind|yaad/#))
+    if title.isEmpty {
+      guard let d = w.date else { return ask(.reminder, say(lang, "Remind you of what, and when?", "क्या याद दिलाऊँ, और कब?", asking: true)) }
+      return ask(.title(d, event), say(lang, "What should I remind you about?", "क्या याद दिलाऊँ?", asking: true))
+    }
+    guard let d = w.date else { return ask(.time(title, event), say(lang, "Sure. When?", "ठीक है। कब?", asking: true)) }
+    return try await plan(title, d, event, lang)
+  }
+
+  private func write(_ what: String, _ lang: Lang) async throws -> Reply {
+    try book.add(what, now: now())
+    return lang == .english ? Reply(shown: "Got it, written down: \(what)", spoken: "Got it, written down.", lang: lang) : Reply(shown: "Likh liya: \(what)", spoken: "लिख लिया।", lang: lang)
+  }
+
+  private func plan(_ title: String, _ d: Date, _ event: Bool, _ lang: Lang) async throws -> Reply {
+    if event { try await planner.addEvent(title, at: d) } else { try await planner.remind(title, at: d) }
+    let when = When.say(d, lang, now: now())
+    if lang == .english { return Reply(shown: event ? "In your calendar \(when): \(title)" : "I'll remind you \(when): \(title)", spoken: event ? "Done, it's in your calendar \(when)." : "Sure, I'll remind you \(when).", lang: lang) }
+    let t = event ? "Calendar में डाल दिया, \(when)" : "ठीक है, \(when) याद दिला दूँगा"
+    return Reply(shown: roman(t) + ": \(title)", spoken: t + "।", lang: lang)
+  }
+
+  private func agenda(_ text: String, _ lang: Lang) async throws -> Reply {
+    let cal = Calendar.current, today = cal.startOfDay(for: now()), low = text.lowercased(), asked = When.find(in: text, now: now()).date.map(cal.startOfDay)
+    let from = asked.flatMap { $0 > today ? $0 : nil } ?? .distantPast, days = low.contains(#/week|hafte|hafta/#) ? 7 : low.contains(#/today|aaj/#) ? 1 : 2
+    let until = asked.flatMap { $0 > today ? cal.date(byAdding: .day, value: 1, to: $0) : nil } ?? cal.date(byAdding: .day, value: days, to: today)!
+    let all = try await planner.plans(until: until, events: true).filter { p in p.date.map { $0 >= from } ?? (from == .distantPast) }
+    guard !all.isEmpty else { return say(lang, "Nothing there, you're free.", "कुछ नहीं है, तू free है।") }
+    let lines = all.prefix(12).map { p in (p.date.map { When.say($0, lang, now: now()) + ": " } ?? "") }
+    let shown = zip(lines, all).map { roman($0) + $1.title }.joined(separator: "\n") + (all.count > 12 ? "\n+ \(all.count - 12)" : "")
+    var spoken: [String] = []
+    for (when, p) in zip(lines, all).prefix(4) { spoken.append(when.replacingOccurrences(of: ":  ", with: ", ").replacingOccurrences(of: ": ", with: ", ") + (await title(p.title, lang))) }
+    if all.count > 4 { spoken.append(lang == .english ? "And \(all.count - 4) more on the screen" : "और \(all.count - 4) screen पर हैं") }
+    return Reply(shown: shown, spoken: spoken.joined(separator: ". ") + ".", lang: lang)
+  }
+
+  /// Titles are saved the way you said them; Hinglish ones are put in Hindi script to be read aloud.
+  func title(_ t: String, _ lang: Lang) async -> String { lang == .hinglish || language(of: t) == .hinglish ? await talker.hindi(t) : t }
+
+  private func change(_ text: String, _ lang: Lang) async throws -> Reply {
+    let delete = text.lowercased().contains(#/delete|remove|cancel|erase|forget|clear|hata|mita|nikaal/#), notesOnly = text.lowercased().contains(#/\bnotes?\b/#)
+    let plans = notesOnly ? [] : try await planner.plans(until: .distantFuture, events: false), hit = Notebook.matching(text, in: plans.map(\.title)), found = plans.filter { hit.contains($0.title) }
+    let notes = found.isEmpty && delete ? Notebook.matching(text, in: book.notes) : []
+    if Set(found.map(\.title)).count > 1 || notes.count > 1 {
+      let names = (found.map(\.title) + notes.map(Notebook.plain)).prefix(5).joined(separator: "\n")
+      return Reply(shown: (lang == .english ? "Which one?\n" : "Kaunsa wala?\n") + names, spoken: lang == .english ? "Which one?" : "कौनसा वाला?", lang: lang)
+    }
+    if let p = found.first {
+      if !delete { try await planner.finish(p.id); return Reply(shown: (lang == .english ? "Done, ticked off: " : "Ho gaya, tick kar diya: ") + p.title, spoken: lang == .english ? "Nice, ticked off." : "बढ़िया, tick कर दिया।", lang: lang) }
+      return ask(.yes { [planner] in try await planner.delete(p.id); return ("Deleted.", "हटा दिया।") },
+        Reply(shown: lang == .english ? "Delete the reminder \"\(p.title)\"?" : "Reminder \"\(p.title)\" hata doon?", spoken: lang == .english ? "Delete that reminder?" : "यह reminder हटा दूँ?", lang: lang, asking: true, yesNo: true))
+    }
+    if let n = notes.first {
+      return ask(.yes { [book] in try book.remove(n); return ("Deleted.", "हटा दिया।") },
+        Reply(shown: lang == .english ? "Delete the note \"\(Notebook.plain(n))\"?" : "Note \"\(Notebook.plain(n))\" hata doon?", spoken: lang == .english ? "Delete this note?" : "यह note हटा दूँ?", lang: lang, asking: true, yesNo: true))
+    }
+    return say(lang, "I couldn't find that one.", "वो मुझे मिला नहीं।")
+  }
+
+  /// "the second one", "pehla wala" -> which of the names he just offered.
+  static func ordinal(_ text: String, _ count: Int) -> Int? {
+    let n = text.lowercased().split(whereSeparator: { !$0.isLetter && !$0.isNumber }).compactMap { ["1": 0, "first": 0, "pehla": 0, "pehli": 0, "pehle": 0, "one": 0, "ek": 0, "upar": 0, "2": 1, "second": 1, "two": 1, "doosra": 1, "doosri": 1, "dusra": 1, "dusri": 1, "3": 2, "third": 2, "three": 2, "teesra": 2, "teesri": 2, "teen": 2, "last": count - 1][String($0)] }.first
+    return n.flatMap { (0..<count).contains($0) ? $0 : nil }
+  }
+
+  private func person(_ who: String, _ people: [Person]) -> Pick { who.wholeMatch(of: Letter.pronoun) != nil ? lastPerson.map { .one($0) } ?? .none : pick(who, from: people) }
+
+  /// Any sentence that asks for a message. Who: a name you know, anywhere in it. What: the model points at your words. The quick rules help when either is silent.
+  private func message(_ text: String, _ meant: Grasp.Meaning?, _ lang: Lang) async throws -> Reply {
+    let said = Letter.clean(text), l = Letter.read(text), via = l?.viaMessages ?? false, people = try await post.people(whatsApp: !via)
+    if let l, l.isQuestion || said.contains(#/(?i) se (?:pooch|puch)/#), person(l.split(people).who, people) != .none { return try await write(letter: l, lang) } // "ask Rahul if he's coming"
+    let m: Grasp.Meaning = if let meant { meant } else { Grasp.read(await talker.grasp(said), of: said) }, hit = Grasp.person(in: said, people)
+    var who = hit?.who ?? .none, words: String?
+    if case .message(let name, let w) = m {
+      words = w
+      if who == .none { who = name.lowercased() == "myself" ? pick("myself", from: people) : person(name, people) }
+    } else if let l, person(l.split(people).who, people) != .none { return try await write(letter: l, lang) } else if let hit { words = Grasp.words(before: hit.before, after: hit.after) }
+    switch who {
+    case .one(let p): return await go(p, words, via, lang)
+    case .many(let n): return offer(n.compactMap { x in people.first { $0.label == x } }, words, via, lang)
+    case .none:
+      if let l { return try await write(letter: l, lang) }
+      if case .message(let name, _) = m, !name.isEmpty { return try await address(name, words, via, lang) }
+      return ask(.letter(Draft(text: words, via: via)), say(lang, "Sure. Who should I send it to?", "ठीक है। किसको भेजूँ?", asking: true))
+    }
+  }
+  private func offer(_ some: [Person], _ words: String?, _ via: Bool, _ lang: Lang) -> Reply {
+    let few = Array(some.prefix(5))
+    return ask(.letter(Draft(text: words, via: via, options: few)), Reply(shown: (lang == .english ? "Which one?\n" : "Kaunsa?\n") + few.enumerated().map { "\($0.offset + 1). \($0.element.label)" }.joined(separator: "\n"), spoken: lang == .english ? "Which one?" : "कौनसा वाला?", lang: lang, asking: true))
+  }
+
+  private func write(letter l: Letter, _ lang: Lang) async throws -> Reply {
+    let (who, words) = l.split(try await post.people(whatsApp: !l.viaMessages))
+    return try await address(who, l.isQuestion && words != nil && lang == .english ? await talker.question(words!) : words, l.viaMessages, lang)
+  }
+
+  /// The next thing you say while a message is being put together. He keeps what he already knows and asks only for what is missing.
+  private func fill(_ d: Draft, _ text: String, _ lang: Lang) async throws -> Reply {
+    let c = Letter.clean(text), via = d.via || Letter.read(c)?.viaMessages == true, people = try await post.people(whatsApp: !via)
+    if !d.options.isEmpty {
+      if let n = Self.ordinal(c, d.options.count) { return try await go(d.options[n], d.text, via, lang) }
+      if d.options.count == 1, Self.isYes(text) { return try await go(d.options[0], d.text, via, lang) }
+      if case .one(let p) = pick(c, from: d.options) { return try await go(p, d.text, via, lang) }
+      if let p = d.options.first(where: { o in o.mark.map { text.lowercased().contains($0.lowercased()) } ?? false }) { return try await go(p, d.text, via, lang) }
+    }
+    if let l = Letter.read(c) {
+      let (who, words) = l.split(people), hit = person(who, people)
+      // Naming someone he knows is about the address. Otherwise, once he knows who, it is simply your message ("ask the doctor first").
+      if d.person == nil || hit != .none { return try await address(who, (l.isQuestion && words != nil && lang == .english ? await talker.question(words!) : words) ?? d.text, via, lang) }
+      if who.wholeMatch(of: Letter.pronoun) != nil { return words == nil ? await go(d.person!, d.text, via, lang) : await go(d.person!, l.isQuestion && lang == .english ? await talker.question(words!) : words, via, lang) }
+    }
+    let name = c.replacing(#/(?i)^(?:(?:send|bhejo) (?:it |this )?)?(?:to|for|it'?s|its|i said|i mean|i meant|main bola|mera matlab) | (?:ko|ko bhejo|ko bhej do|ko bhejna hai)$/#, with: "").replacing(#/(?i)^(?:to|for) | (?:ko|please|yaar|bhai|okay)$/#, with: "")
+    if let p = d.person {
+      if person(name, people) == .one(p) || name.isEmpty || c.contains(#/(?i)^(?:(?:on|in) )?(?:whats ?app|i ?message)(?: (?:pe|par))?$|^(?:wait|ruk\w*|ek (?:minute|second)|one (?:minute|second)|i'?ll tell you|let me tell you|batata hoon|batati hoon|bolta hoon|bolti hoon)\b.{0,25}$/#) { return await go(p, d.text, via, lang) }
+      return await go(p, Letter.words(text), via, lang)
+    }
+    // Who? The whole answer, or a name somewhere inside it.
+    if person(name, people) == .none, let hit = Grasp.person(in: c, people) {
+      if case .one(let p) = hit.who { let words = d.text ?? Grasp.words(before: hit.before, after: hit.after); return await go(p, words, via, lang) }
+      if case .many(let n) = hit.who { return offer(n.compactMap { x in people.first { $0.label == x } }, d.text, via, lang) }
+    }
+    return try await address(name, d.text, via, lang)
+  }
+
+  private func address(_ who: String, _ words: String?, _ via: Bool, _ lang: Lang) async throws -> Reply {
+    let people = try await post.people(whatsApp: !via)
+    switch person(who, people) {
+    case .none:
+      if who.wholeMatch(of: Letter.pronoun) != nil { return ask(.letter(Draft(text: words, via: via)), say(lang, "Who do you mean?", "किसको?", asking: true)) }
+      if let p = guess(who, from: people) { return ask(.letter(Draft(text: words, via: via, options: [p])), Reply(shown: lang == .english ? "Did you mean \(p.label)?" : "\(p.label) ko?", spoken: lang == .english ? "Did you mean \(p.name)?" : "\(p.name) को?", lang: lang, asking: true, yesNo: true)) }
+      return ask(.letter(Draft(text: words, via: via)), Reply(shown: lang == .english ? "I can't find \"\(who)\" in your chats or contacts. Who should I send it to?" : "\"\(who)\" naam nahi mila. Kisko bhejoon?", spoken: lang == .english ? "I can't find that name. Who should I send it to?" : "यह नाम नहीं मिला। किसको भेजूँ?", lang: lang, asking: true)) // and he keeps your words
+    case .many(let names):
+      return offer(names.compactMap { n in people.first { $0.label == n } }, words, via, lang)
+    case .one(let p):
+      if via && p.handles.isEmpty { throw PostTrouble.notFound(p.name) }
+      return await go(p, words, via, lang)
+    }
+  }
+  /// He knows who. Ask for the words, or, with both, whether to send.
+  private func go(_ p: Person, _ words: String?, _ via: Bool, _ lang: Lang) async -> Reply {
+    lastPerson = p
+    if let words, !words.isEmpty { return await check(p, words, via, lang) }
+    let own = p.name.hasSuffix("(You)")
+    return ask(.letter(Draft(person: p, via: via)), Reply(shown: lang == .english ? "What should I write to \(own ? "you" : p.name)?" : own ? "Kya likhoon?" : "\(p.name) ko kya likhoon?", spoken: lang == .english ? "What should I write?" : "क्या लिखूँ?", lang: lang, asking: true))
+  }
+  /// Nothing leaves without this question: the exact person, the exact words.
+  private func check(_ p: Person, _ words: String, _ via: Bool, _ lang: Lang) async -> Reply {
+    let words = words.replacing(#/\s+/#, with: " ").trimmingCharacters(in: .whitespaces), app = via ? " (iMessage)" : ""
+    return ask(.send(p, words, via), Reply(shown: lang == .english ? "Send to \(p.label)\(app)?\n\"\(words)\"" : "\(p.label) ko bhej doon\(app)?\n\"\(words)\"", spoken: lang == .english ? "Send to \(p.name): \(words)?" : "\(p.name) को भेज दूँ: \(await title(words, lang))?", lang: lang, asking: true, yesNo: true))
+  }
+
+  /// From WhatsApp's chat list only: it opens no chat, so nobody sees blue ticks.
+  private func inbox(_ text: String, _ lang: Lang) async throws -> Reply {
+    let all = try await post.recent()
+    func line(_ l: Latest) -> String { "\(l.who): \(l.text)" + (l.unread > 1 ? " (+\(l.unread - 1))" : "") }
+    let named = text.firstMatch(of: #/(?i)^(\w+(?: \w+)?) ne kya/#)?.1 ?? text.firstMatch(of: #/(?i)^what did (\w+(?: \w+)?) (?:say|write|send|text|reply)/#)?.1 ?? text.firstMatch(of: #/(?i)messages? (?:from|of) (\w+(?: \w+)?)/#)?.1 ?? text.firstMatch(of: #/(?i)^(\w+(?: \w+)?) k[aei] (?:last |naya )?message/#)?.1
+    if let named, !["kisi", "koi", "any", "anyone"].contains(named.lowercased()) {
+      switch pick(String(named), from: all.map { Person(name: $0.who) }) {
+      case .none: return say(lang, "I only see your latest chats, and they're not among them.", "मुझे सिर्फ़ ऊपर की chats दिखती हैं, उनमें वो नहीं है।")
+      case .many(let n): return Reply(shown: (lang == .english ? "Which one?\n" : "Kaunsa?\n") + n.joined(separator: "\n"), spoken: lang == .english ? "Which one?" : "कौनसा वाला?", lang: lang)
+      case .one(let p):
+        let l = all.first { $0.who == p.name }!
+        if l.mine { return Reply(shown: (lang == .english ? "No reply yet. Your last one, \(l.time):\n" : "Abhi jawab nahi aaya. Tera last, \(l.time):\n") + l.text, spoken: lang == .english ? "No reply yet, the last message is yours." : "अभी जवाब नहीं आया, last message तेरा है।", lang: lang) }
+        return Reply(shown: line(l) + "\n" + l.time, spoken: "\(p.name): " + (await title(l.text, lang)), lang: lang)
+      }
+    }
+    let new = all.filter { $0.unread > 0 }
+    guard !new.isEmpty else { return say(lang, "Nothing new on WhatsApp.", "WhatsApp पर कुछ नया नहीं है।") }
+    var spoken: [String] = []; for l in new.prefix(3) { spoken.append("\(l.who): " + (await title(l.text, lang))) }
+    if new.count > 3 { spoken.append(lang == .english ? "and \(new.count - 3) more" : "और \(new.count - 3)") }
+    return Reply(shown: new.map(line).joined(separator: "\n"), spoken: spoken.joined(separator: ". "), lang: lang)
+  }
+
+  /// For tests: which order this would be, without doing it.
+  func order(_ text: String) async -> Order? { if let q = Order.readAll(text) { return q.first }; if case .order(let o) = Grasp.read(await talker.grasp(Letter.clean(text)), of: Letter.clean(text)) { return o }; return nil }
+
+  /// One order or several, in turn. A question ends it: nothing after it is done behind your back.
+  private func act(_ orders: [Order], _ lang: Lang) async throws -> Reply {
+    var done: [Reply] = []
+    for o in orders { let r = try await act(o, lang); done.append(r); if r.asking { break } }
+    return done.count == 1 ? done[0] : Reply(shown: done.map(\.shown).joined(separator: "\n"), spoken: done.map(\.spoken).joined(separator: " "), lang: lang, asking: done.last!.asking, yesNo: done.last!.yesNo)
+  }
+
+  private func act(_ o: Order, _ lang: Lang) async throws -> Reply {
+    switch o {
+    case .open(let what):
+      let key = String(what.lowercased().filter { $0.isLetter || $0.isNumber }), apps = hands.apps(), said = Order.nicknames[what.lowercased()] ?? what
+      if let a = apps.first(where: { $0.key.lowercased() == said.lowercased() }) { return try await show(a.value, lang) }
+      if let f = Order.folders[key] { return try await show(FileManager.default.homeDirectoryForCurrentUser.appending(path: f), lang) }
+      if let s = Order.sites[key] { return try await show(URL(string: s)!, lang) }
+      let dotted = what.lowercased().replacing(" dot ", with: ".").replacing(" ", with: "")
+      if dotted.contains(#/^(?:https?:\/\/)?[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:com|in|org|net|io|ai|dev|app|co|gov|edu|me|tv|xyz)(?:\/\S*)?$/#), let u = URL(string: dotted.hasPrefix("http") ? dotted : "https://" + dotted) { return try await show(u, lang) }
+      switch pick(said, from: apps.keys.sorted().map { Person(name: $0) }) {
+      case .one(let p): return try await show(apps[p.name]!, lang)
+      case .many(let n): return which(n.compactMap { apps[$0] }, lang)
+      case .none: return try await found(try await hands.find(what), what, open: true, lang)
+      }
+    case .find(let what): return try await found(try await hands.find(what), what, open: false, lang)
+    case .latest(let shot):
+      guard let u = await hands.newest(screenshot: shot) else { return say(lang, shot ? "I couldn't find a screenshot." : "Your Downloads folder looks empty to me.", shot ? "कोई screenshot नहीं मिला।" : "Downloads में कुछ नहीं दिखा।") }
+      return try await show(u, lang)
+    case .quit(let what):
+      let open = hands.running(), said = Order.nicknames[what.lowercased()] ?? what
+      switch pick(said, from: open.map { Person(name: $0) }) {
+      case .none: return Reply(shown: lang == .english ? "\(what) isn't open." : "\(what) khula hi nahi hai.", spoken: lang == .english ? "That isn't open." : "वो खुला ही नहीं है।", lang: lang)
+      case .many(let n): return Reply(shown: (lang == .english ? "Which one? Say \"close\" and its name:\n" : "Kaunsa? Naam ke saath bol:\n") + n.joined(separator: "\n"), spoken: lang == .english ? "Which one?" : "कौनसा वाला?", lang: lang)
+      case .one(let p):
+        func squash(_ t: String) -> String { t.lowercased().filter { $0.isLetter || $0.isNumber } }
+        let close = { [hands] () async throws -> (String, String) in await hands.quit(p.name) ? ("Closed \(p.name).", "\(p.name) बंद कर दिया।") : ("\(p.name) is still open. It may be asking you to save something.", "\(p.name) अभी खुला है। शायद कुछ save करने को पूछ रहा है।") }
+        if squash(p.name).contains(squash(said)) { let (en, hi) = try await close(); return say(lang, en, hi) }
+        return ask(.yes(close), Reply(shown: lang == .english ? "Close \(p.name)?" : "\(p.name) band kar doon?", spoken: lang == .english ? "Close \(p.name)?" : "\(p.name) बंद कर दूँ?", lang: lang, asking: true, yesNo: true)) // only sounds alike
+      }
+    case .restart, .shutDown:
+      let r = o == .restart
+      return ask(.yes { [hands] in _ = try await hands.turn(o); return r ? ("Restarting.", "Restart कर रहा हूँ।") : ("Shutting down. Bye!", "बंद कर रहा हूँ। Bye!") }, { var q = say(lang, r ? "Restart the Mac now?" : "Shut the Mac down now?", r ? "Mac अभी restart कर दूँ?" : "Mac अभी बंद कर दूँ?", asking: true); q.yesNo = true; return q }())
+    case .time:
+      let c = Calendar.current.dateComponents([.hour, .minute], from: now()), h = (c.hour! + 11) % 12 + 1, t = c.minute! == 0 ? "\(h)" : String(format: "%d:%02d", h, c.minute!)
+      return say(lang, "It's \(t) \(c.hour! < 12 ? "am" : "pm").", "अभी \(t) बजे हैं।")
+    case .date: let f = DateFormatter(); f.locale = Locale(identifier: "en_US_POSIX"); f.dateFormat = "EEEE, d MMMM"; let d = f.string(from: now()); return say(lang, "It's \(d).", "आज \(d) है।")
+    case .search(let q, let tube): try await hands.open(tube ? Web.youTube(q) : Web.search(q)); return Reply(shown: lang == .english ? "Here's what's on \(tube ? "YouTube" : "Google") for \"\(q)\"." : "\(tube ? "YouTube" : "Google") pe \"\(q)\" khol diya.", spoken: lang == .english ? "Here you go." : "यह ले, खोल दिया।", lang: lang)
+    case .play(let what):
+      let u = (try? await hands.fetch(Web.youTube(what))).flatMap(Web.firstVideo) ?? Web.youTube(what)
+      try await hands.open(u); return Reply(shown: lang == .english ? "Playing \"\(what)\" on YouTube." : "YouTube pe \"\(what)\" laga diya.", spoken: lang == .english ? "Here you go." : "यह ले, लगा दिया।", lang: lang)
+    case .weather(let place, let tomorrow): return try await weather(place, tomorrow, lang)
+    case .news(let topic):
+      let all = Web.headlines(try await hands.fetch(Web.news(topic))).prefix(3).map(\.title)
+      guard !all.isEmpty else { return say(lang, "I found no news on that.", "उस पर कोई news नहीं मिली।") }
+      return Reply(shown: all.map { "• " + $0 }.joined(separator: "\n"), spoken: all.joined(separator: ". ") + ".", lang: .english) // headlines are in English
+    default:
+      let n = try await hands.turn(o)
+      switch o {
+      case .volume: return say(lang, "Volume \(n) percent.", "Volume \(n) percent।")
+      case .brightness: return say(lang, "Brightness \(n) percent.", "Brightness \(n) percent।")
+      case .battery: return n < 0 ? say(lang, "\(-n) percent, and charging.", "\(-n) percent है, charger लगा है।") : say(lang, n < 20 ? "Only \(n) percent. Plug it in soon." : "\(n) percent.", n < 20 ? "सिर्फ़ \(n) percent बची है, charger लगा दे।" : "\(n) percent है।")
+      case .mute(let on): return on ? say(lang, "Muted.", "Mute कर दिया।") : say(lang, "Sound is back.", "आवाज़ वापस आ गई।")
+      case .dark(let on): return on ? say(lang, "Dark mode is on.", "Dark mode on कर दिया।") : say(lang, "Light mode is on.", "Light mode on कर दिया।")
+      case .wifi(let on): return on ? say(lang, "Wi-Fi is on.", "Wi-Fi on कर दिया।") : say(lang, "Wi-Fi is off.", "Wi-Fi off कर दिया।")
+      case .bluetooth(let on): return on ? say(lang, "Bluetooth is on.", "Bluetooth on कर दिया।") : say(lang, "Bluetooth is off.", "Bluetooth off कर दिया।")
+      case .screenshot: return say(lang, "Got it. Say \"open the last screenshot\" to see it.", "ले लिया। देखना हो तो बोल, last screenshot खोलो।")
+      case .lock: return say(lang, "Locking it.", "Lock कर रहा हूँ।")
+      case .sleep: return say(lang, "Okay, good night.", "ठीक है, good night।")
+      default: return say(lang, "Done.", "हो गया।")
+      }
+    }
+  }
+
+  private func show(_ u: URL, _ lang: Lang) async throws -> Reply {
+    try await hands.open(u)
+    let n = u.isFileURL ? (u.pathExtension == "app" ? u.deletingPathExtension().lastPathComponent : u.path == NSHomeDirectory() ? "home" : u.lastPathComponent) : (u.host() ?? "").replacing(#/^www\./#, with: "")
+    return Reply(shown: lang == .english ? "Opened \(n)." : "\(n) khol diya.", spoken: u.pathExtension == "app" ? (lang == .english ? "Opened \(n)." : "\(n) खोल दिया।") : (lang == .english ? "Opened it." : "खोल दिया।"), lang: lang)
+  }
+  private func which(_ urls: [URL], _ lang: Lang) -> Reply {
+    let few = Array(urls.prefix(4)), names = few.enumerated().map { "\($0.offset + 1). \($0.element.pathExtension == "app" ? $0.element.deletingPathExtension().lastPathComponent : $0.element.lastPathComponent)" }
+    return ask(.which(few), Reply(shown: (lang == .english ? "Which one?\n" : "Kaunsa?\n") + names.joined(separator: "\n"), spoken: lang == .english ? "Which one should I open?" : "कौनसा खोलूँ?", lang: lang, asking: true))
+  }
+  private func found(_ urls: [URL], _ what: String, open: Bool, _ lang: Lang) async throws -> Reply {
+    guard let first = urls.first else { return Reply(shown: lang == .english ? "I couldn't find \"\(what)\" on this Mac." : "\"\(what)\" is Mac pe nahi mila.", spoken: lang == .english ? "I couldn't find that on this Mac." : "वो इस Mac पर नहीं मिला।", lang: lang) }
+    if urls.count > 1 { return which(urls, lang) }
+    if open { return try await show(first, lang) }
+    let folder = first.deletingLastPathComponent().lastPathComponent
+    return ask(.which([first]), Reply(shown: lang == .english ? "\(first.lastPathComponent), in \(folder). Open it?" : "\(first.lastPathComponent), \(folder) mein hai. Khol doon?", spoken: lang == .english ? "Found it. Should I open it?" : "मिल गई। खोल दूँ?", lang: lang, asking: true, yesNo: true))
+  }
+
+  private func weather(_ place: String?, _ tomorrow: Bool, _ lang: Lang) async throws -> Reply {
+    guard let name = place ?? city else { return ask(.city(tomorrow), say(lang, "Which city are you in? I'll remember it.", "तू किस शहर में है? मैं याद रखूँगा।", asking: true)) }
+    guard let p = try? JSONDecoder().decode(Web.Places.self, from: try await hands.fetch(Web.place(name))).results?.first else { return Reply(shown: lang == .english ? "I don't know a place called \(name)." : "\(name) naam ki jagah nahi mili.", spoken: lang == .english ? "I don't know that place." : "वो जगह नहीं मिली।", lang: lang) }
+    if city == nil { city = p.name }
+    let (shown, spoken) = Web.say(try JSONDecoder().decode(Web.Sky.self, from: try await hands.fetch(Web.forecast(p))), at: p.name, tomorrow: tomorrow, lang)
+    return Reply(shown: shown, spoken: spoken, lang: lang)
+  }
+  /// A question about the world: an encyclopedia and today's headlines are read first, then he answers from them.
+  private func lookUp(_ text: String, _ lang: Lang) async throws -> Reply {
+    let q = Web.topic(text), day = Date.FormatStyle.dateTime.day().month().year().locale(Locale(identifier: "en_GB"))
+    async let wiki = try? hands.fetch(Web.facts(q)), rss = try? hands.fetch(Web.news(q))
+    let facts = (await wiki.map(Web.extracts) ?? []) + (await rss.map { Web.headlines($0).prefix(12).sorted { $0.day > $1.day }.prefix(6).map { "News, \($0.day.formatted(day)): \($0.title)" } } ?? [])
+    guard !facts.isEmpty else { return say(lang, "I looked, but found nothing solid on that. Say \"google\" and I'll open a search.", "देखा, पर पक्का कुछ नहीं मिला। बोल तो Google पर खोल दूँ।") }
+    let t = try await talker.reply(to: text, in: lang, past: [], facts: ["Today is \(now().formatted(day))"] + facts, web: true); return Reply(shown: roman(t), spoken: t, lang: lang)
+  }
+
+  private func sorry(_ e: Error, _ lang: Lang) -> Reply {
+    switch e {
+    case PlanTrouble.noReminders: say(lang, "I'm not allowed to use Reminders. Turn Jarvis on in System Settings, Privacy & Security, Reminders.", "मुझे Reminders की permission नहीं है। System Settings, Privacy & Security, Reminders में Jarvis को on कर दे।")
+    case PlanTrouble.noCalendar: say(lang, "I'm not allowed to use your calendar. Turn Jarvis on in System Settings, Privacy & Security, Calendars.", "मुझे Calendar की permission नहीं है। System Settings, Privacy & Security, Calendars में Jarvis को on कर दे।")
+    case PostTrouble.noAccess: say(lang, "I need Accessibility for that. Turn Jarvis on in System Settings, Privacy & Security, Accessibility, then ask me again.", "इसके लिए Accessibility चाहिए। System Settings, Privacy & Security, Accessibility में Jarvis को on कर दे, फिर से बोल।")
+    case PostTrouble.noApp: say(lang, "WhatsApp isn't open. Open it and ask me again.", "WhatsApp खुला नहीं है। उसे खोल और फिर से बोल।")
+    case PostTrouble.noContacts: say(lang, "I can't see your contacts. Turn Jarvis on in System Settings, Privacy & Security, Contacts.", "मुझे तेरे contacts नहीं दिख रहे। System Settings, Privacy & Security, Contacts में Jarvis को on कर दे।")
+    case PostTrouble.notFound(let n): Reply(shown: lang == .english ? "I couldn't find \(n) there, so I sent nothing." : "\(n) mila nahi, kuch nahi bheja.", spoken: lang == .english ? "I couldn't find them, so I sent nothing." : "वो मिला नहीं, कुछ नहीं भेजा।", lang: lang)
+    case PostTrouble.draft(let n): Reply(shown: lang == .english ? "You have a half-written message to \(n). Finish or clear it first; I sent nothing." : "\(n) ko tera ek adhoora message likha hua hai. Pehle woh dekh le, maine kuch nahi bheja.", spoken: lang == .english ? "You have a half-written message there. I sent nothing." : "वहाँ तेरा एक अधूरा message है। मैंने कुछ नहीं भेजा।", lang: lang)
+    case PostTrouble.twins(let n): Reply(shown: lang == .english ? "Two chats are called \(n) and I couldn't be sure which, so I sent nothing." : "\(n) naam ki do chats hain, pakka nahi tha kaunsi, isliye kuch nahi bheja.", spoken: lang == .english ? "Two chats have that name, so I sent nothing." : "उस नाम की दो chats हैं, इसलिए कुछ नहीं भेजा।", lang: lang)
+    case PostTrouble.wrongChat: say(lang, "I couldn't get to the right chat, so I sent nothing.", "सही chat नहीं खुली, इसलिए कुछ नहीं भेजा।")
+    case PostTrouble.notSent: say(lang, "I'm not sure that went out. Have a look at the chat before trying again.", "पक्का नहीं है कि गया या नहीं। दोबारा भेजने से पहले chat देख ले।")
+    case let e as Cannot: say(lang, e.en, e.hi)
+    default: say(lang, "Sorry, that didn't work. Say it again?", "Sorry यार, वो हुआ नहीं। फिर से बोल?")
+    }
+  }
+
+  static func isYes(_ t: String) -> Bool { t.firstMatch(of: #/(?i)^\W*((yes|yeah|yep|yup|sure|ok|okay|go ahead|do it|delete it|haan|han|haa|ha|ji|theek hai|kar do|kar de|hata do|hata de|bilkul|हाँ|हां|जी|ठीक है|कर दो|कर दे|हटा दो|हटा दे)\W*)+(yaar|please)?\W*$/#) != nil }
+  static func isNo(_ t: String) -> Bool { t.firstMatch(of: #/(?i)^\W*((no|nope|nah|(?:do not|don'?t|mat) (?:send|bhej)\w*(?: it| that)?|don'?t|cancel|stop|leave it|never ?mind|nahi|nahin|na|mat|mat karo|rehne do|rehne de|chhodo|chhod|नहीं|मत|रहने दो|रहने दे)\W*)+(yaar|please|karo|kar|it)?\W*$/#) != nil }
+}
