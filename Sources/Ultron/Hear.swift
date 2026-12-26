@@ -29,8 +29,14 @@ actor Hear {
   private lazy var idle = Idle { [weak self] in await self?.unload() }
   private func unload() { w = [:]; Memory.clearCache() }
 
-  /// samples: one voice, 16,000 a second.
+  /// samples: one voice, 16,000 a second. When it is unsure it can recite the names it was given instead of listening: then it listens again without them.
   func text(_ samples: [Float], names: [String]) throws -> String {
+    let t = try write(samples, names: names); return Self.recites(t, names) ? try write(samples, names: []) : t
+  }
+  static func recites(_ t: String, _ names: [String]) -> Bool {
+    let low = t.lowercased(); return zip(names, zip(names.dropFirst(), names.dropFirst(2))).contains { low.contains("\($0), \($1.0), \($1.1)".lowercased()) }
+  }
+  private func write(_ samples: [Float], names: [String]) throws -> String {
     try load(); guard samples.count > 3200 else { return "" }
     let sound = encode(mel(samples)), n = sound.dim(0)
     let prompt = [151644, 8948, 198] + tokens(names.joined(separator: ", ")) + [151645, 198, 151644, 872, 198, 151669], end = [151670, 151645, 198, 151644, 77091, 198]

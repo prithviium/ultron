@@ -21,7 +21,7 @@ enum Mend {
   /// How a word sounds, roughly: "KitHub", "geet hub" and "GitHub" come out close together.
   static func sound(_ t: String) -> String {
     var s = t.lowercased().folding(options: .diacriticInsensitive, locale: nil).filter { $0.isASCII && $0.isLetter }
-    for (a, b) in [("wh", "v"), ("ph", "f"), ("ck", "k"), ("tch", "C"), ("ch", "C"), ("x", "ks"), ("q", "k"), ("w", "v"), ("z", "s"), ("ee", "i"), ("ea", "i"), ("oo", "u"), ("ou", "u"), ("aa", "a"), ("ai", "e"), ("ay", "e"), ("ey", "e"), ("y", "i"), ("dh", "d"), ("th", "t"), ("bh", "b"), ("ce", "se"), ("ci", "si"), ("c", "k")] { s = s.replacingOccurrences(of: a, with: b) }
+    for (a, b) in [("tion", "san"), ("wh", "v"), ("ph", "f"), ("ck", "k"), ("tch", "C"), ("ch", "C"), ("x", "ks"), ("q", "k"), ("w", "v"), ("z", "s"), ("ee", "i"), ("ea", "i"), ("oo", "u"), ("ou", "u"), ("aa", "a"), ("ai", "e"), ("ay", "e"), ("ey", "e"), ("y", "i"), ("dh", "d"), ("th", "t"), ("bh", "b"), ("ce", "se"), ("ci", "si"), ("c", "k")] { s = s.replacingOccurrences(of: a, with: b) }
     return s.reduce(into: "") { if $0.last != $1 { $0.append($1) } }
   }
   private static func gap(_ a: String, _ b: String) -> Double { // vowels are half as important
@@ -47,6 +47,9 @@ enum Mend {
       guard t.unicodeScalars.contains(where: { (0x900...0x97F).contains($0.value) }) else { w.append(t); continue }
       let end = t.reversed().prefix { ".,?!".contains($0) }, core = String(t.dropLast(end.count)); w.append((english(core) ?? roman(core)) + String(end.reversed()))
     }
+    // "hearts app", "varts app", "nav baje": the same few slips again and again.
+    let slips = w.joined(separator: " ").replacing(#/(?i)\b(?:avd)?(?:h|v|w|vh)[ae]+r?t['’]?s? ?(?:app|aap|epp?|ep)\b/#, with: "WhatsApp").replacing(#/(?i)\bna+v (?=baje)/#, with: "nau ").split(separator: " ").map(String.init)
+    if slips.count != w.count { real = slips.map { careful && isReal($0) }; latin = slips.map { _ in true } }; w = slips
     let known = names.map { ($0, sound($0)) }.filter { $0.1.count > 3 }
     var out: [String] = [], i = 0
     while i < w.count {
@@ -55,7 +58,7 @@ enum Mend {
         let part = w[i..<(i + n)].map { $0.trimmingCharacters(in: .punctuationCharacters) }
         if part.contains(where: { plain.contains($0.lowercased()) }) { break }
         if n > 1, w[i..<(i + n - 1)].contains(where: { $0.last.map { ".,?!".contains($0) } ?? false }) { break }
-        let k = sound(part.joined()), most = real[i..<(i + n)].allSatisfy { $0 } ? n == 1 ? 0 : 0.1 : 0.24; guard k.count > 3 else { continue }
+        let k = sound(part.joined()), most = real[i..<(i + n)].allSatisfy { $0 } ? 0.1 : 0.24; guard k.count > 3 else { continue }
         for (name, s) in known where s.first == k.first || (Set("kg").contains(s.first!) && Set("kg").contains(k.first!)) { let d = gap(k, s); if d <= most, n > 1 || !real[i] || !latin[i] || name.lowercased() == part[0].lowercased(), d < best?.0 ?? 1 { best = (d, n, name) } }
       }
       if let b = best { let last = w[i + b.1 - 1], end = String(last.reversed().prefix { ".,?!".contains($0) }.reversed()); out.append(b.2 + end); i += b.1 } else { out.append(w[i]); i += 1 }

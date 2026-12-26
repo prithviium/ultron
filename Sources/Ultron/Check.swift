@@ -270,9 +270,10 @@ import SwiftUI
     }
     must(web.log.first == "browser https://github.com/me/pay-day/issues/40" && !gb.memory.turns.contains { $0.jarvis.contains("Crash") }, "opening the issue, or keeping its words: \(web.log)")
     // Everyday words stay what they are, whatever apps you have; names said a little differently are still found.
-    let apps = ["Weather", "Console", "Siri", "Siri AI", "Reddit", "Notes", "Calculator", "Contacts", "Muse", "Teams", "Terminal", "Passwords", "Reminders", "GitHub", "YouTube", "WhatsApp", "Safari", "Kavita Mam", "Rahul Verma"]
+    let apps = ["Weather", "Console", "Siri", "Siri AI", "Reddit", "Notes", "Calculator", "Contacts", "Muse", "Teams", "Terminal", "Passwords", "Reminders", "GitHub", "YouTube", "WhatsApp", "Safari", "Kavita Mam", "Rahul Verma", "Telegram", "Notion"]
+    must(Hear.recites("Next, Kavita Mam, Rahul Verma, Telegram, Notion", apps) && !Hear.recites("Message Rahul Verma and Kavita Mam", apps), "reciting the names")
     for said in ["Remind me in one minute to drink water.", "I said water.", "cancel", "sorry", "sure", "repeat", "It happened three times.", "The mouse is on the table.", "Can you calculate that?", "It is cloudy, I noted it."] { let t = Mend.words(said, names: apps); must(t == said, "a real word was swapped: \(said) -> \(t)") }
-    for (said, want) in [("open git hub", "open GitHub"), ("open Gethub", "open GitHub"), ("message Kavitha Mam", "message Kavita Mam"), ("what is the weather", "what is the Weather"), ("गिटहब खोलो", "GitHub kholo")] { let t = Mend.words(said, names: apps); must(t.lowercased() == want.lowercased(), "a name was missed: \(said) -> \(t)") }
+    for (said, want) in [("open git hub", "open GitHub"), ("open Gethub", "open GitHub"), ("message Kavitha Mam", "message Kavita Mam"), ("what is the weather", "what is the Weather"), ("गिटहब खोलो", "GitHub kholo"), ("टेलीग्राम बंद करो", "Telegram band karo"), ("नोशन खोलो", "Notion kholo"), ("Message Rahul on hearts app", "Message Rahul on WhatsApp"), ("Priya ko varts app karo", "Priya ko WhatsApp karo"), ("What's up?", "What's up?"), ("What apps do I have?", "What apps do I have?")] { let t = Mend.words(said, names: apps); must(t.lowercased() == want.lowercased(), "a name was missed: \(said) -> \(t)") }
     // Security: who and what is meant, what the scanners wrote, follow-ups, and the daily round.
     for (said, want) in [("is my code safe", GuardAsk.all), ("check my codebase for security", .all), ("scan my projects", .all), ("any leaked keys in my repos", .all), ("mera code safe hai kya", .all), ("check payday for security", .project("payday")), ("is weather app safe", .project("weather-app")), ("payday mein koi vulnerability hai", .project("payday")), ("is my Mac secure", .mac), ("mera laptop safe hai kya", .mac), ("run a security audit", .all), ("Ultron mode on", .watch(true)), ("Ultron mode band karo", .watch(false)), ("guard mode on", .watch(true)), ("guard mode off", .watch(false)),
       ("is this milk safe to drink", nil), ("search for security jobs", nil), ("have a safe journey", nil), ("I feel safe with you", nil), ("what is my locker number", nil), ("open System Settings", nil), ("secure the deal", nil), ("Ultron, what is the weather", nil), ("hey Ultron", nil)] as [(String, GuardAsk?)] { must(GuardAsk.read(said, ["payday", "weather-app"]) == want, "security: \"\(said)\" -> \(GuardAsk.read(said, ["payday", "weather-app"]).map { "\($0)" } ?? "nothing")") }
@@ -428,12 +429,15 @@ import SwiftUI
   /// --ear <model folder> <names, with commas> a.wav b.wav: what one listening model writes down, how fast, and how much room it takes.
   static func ear(_ a: [String]) async {
     setbuf(stdout, nil); let hear = Hear(), names = a[1].split(separator: ",").map(String.init)
+    if a[0] == "again" { // only the mending, from an earlier list: seconds instead of minutes
+      for l in try! String(contentsOfFile: a[2], encoding: .utf8).split(separator: "\n") { let p = l.split(separator: "\t").map(String.init); if p.count > 3 { print("\(p[0])\t\(p[1])\t\(Mend.words(p[3], names: names))\t\(p[3])") } }; return
+    }
     do {
       try await hear.load(from: URL(fileURLWithPath: a[0])); print("room \(Memory.activeMemory >> 20) MB"); Memory.peakMemory = 0
       for f in a.dropFirst(2) {
         let file = try AVAudioFile(forReading: URL(fileURLWithPath: f)), b = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: AVAudioFrameCount(file.length))!; try file.read(into: b)
         let t = Date(), raw = try await hear.text(Array(UnsafeBufferPointer(start: b.floatChannelData![0], count: Int(b.frameLength))), names: names)
-        print("\(URL(fileURLWithPath: f).lastPathComponent)\t\(String(format: "%.2f", Date().timeIntervalSince(t)))\t\(Mend.words(raw, names: names))")
+        print("\(URL(fileURLWithPath: f).lastPathComponent)\t\(String(format: "%.2f", Date().timeIntervalSince(t)))\t\(Mend.words(raw, names: names))\t\(raw)")
       }
       print("peak \(Memory.peakMemory >> 20) MB")
     } catch { print("FAILED \(error)") }
