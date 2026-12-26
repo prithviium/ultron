@@ -5,7 +5,7 @@ import Foundation
 enum Grasp {
   /// Words of the asking, never of the message.
   private static let asking = Set("send sending sent write drop shoot give tell text message messages msg whatsapp whatsap imessage sms reply forward pass a an the to on in via through using for from me my i i'd i'm want wanna need would like can could you will please pls jarvis hey now quickly quick just and it this that one new some something friend ko ka ki ke se pe par mein me ek mujhe mujhko muje karna karo kar kardo karde do de dena dedo bhejna bhejo bhej bhejdo bhejde bolna bolo bol bata batao batana likhna likho hai hain hoon tha chahta chahti chahiye zara jaldi abhi yaar bhai ok okay so um uh of with app go ahead open up start new chat lets let's".split(separator: " ").map(String.init))
-  private static func squash(_ t: some StringProtocol) -> String { String(t.lowercased().folding(options: .diacriticInsensitive, locale: nil).filter { $0.isLetter || $0.isNumber }) }
+  private static func squash(_ t: some StringProtocol) -> String { t.split(separator: " ").map { Respect.plain($0) }.joined() }
 
   /// The name of someone you know, wherever it stands in the sentence, and what was said before and after it.
   static func person(in said: String, _ people: [Person]) -> (who: Pick, before: String, after: String)? {
@@ -24,7 +24,7 @@ enum Grasp {
         best = (score, i, i + n, pick(hits.count == 1 ? hits[0].name : first && !full ? part.joined(separator: " ") : hits[0].name, from: hits))
       }
     }
-    return best.map { ($0.who, words[..<$0.from].joined(separator: " "), words[$0.to...].joined(separator: " ")) }
+    return best.map { b in var to = b.to; while to < words.count, Respect.isTitle(words[to]) { to += 1 }; return (b.who, words[..<b.from].joined(separator: " "), words[to...].joined(separator: " ")) }
   }
 
   /// true when nothing but the asking is left: "Rahul message on WhatsApp" has no message in it yet.

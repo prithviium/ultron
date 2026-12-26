@@ -61,10 +61,10 @@ struct Reply: Sendable { var shown: String, spoken: String, lang: Lang, asking =
   /// What the words alone settle, before the model is asked.
   static func quick(_ text: String) -> String? {
     let c = Letter.clean(text)
-    if c.firstMatch(of: #/(?i)^(?!mujh|sab|us\b|un\b|in|is|ham|hum|kis)\w+( \w+)? ko (ek )?(whatsapp |message |pe )*(bol|bata|keh|message|msg|likh)(?!a\b|i\b)/#) != nil { return "message" } // "Rahul ko bolo ..."
+    if c.firstMatch(of: #/(?i)^(?!mujh|sab|us\b|un\b|in|is|ham|hum|kis)[\w'’]+( [\w'’]+)? ko (ek )?(whatsapp |message |pe )*(bol|bata|keh|message|msg|likh)(?!a\b|i\b)/#) != nil { return "message" } // "Rahul ko bolo ..."
     // "tell Rahul ...", "ask Maa ...", "send hi to Priya", but not "tell me a joke" or "ask me anything".
     if c.firstMatch(of: #/(?i)^(?:(?:tell|ask|message|msg|text|whats ?app|ping) (?!me\b|us\b|you\b|it\b|a\b|an\b|the\b|my\b|your|some|any|every|more\b|what|why|how|which|when|where|who|that\b|about\b|if\b|to\b|is\b|pe\b|par\b|kholo|khol\b|band\b|open\b|aaya|kar)\w+|(?:message|msg|text|whats ?app) (?:me|myself)\b|(?:send|write|drop) .+ to (?!me\b|do\b)\w+|(?:tell|ask) my \w+ )/#) != nil { return "message" }
-    if c.firstMatch(of: #/(?i)^(?:send|write|drop|bhejo?|reply)\b.*\b(?:message|msg|whats ?app|text|to)\b|^(?:ek )?(?:message|msg|whats ?app) (?:bhej|kar|send|likh)|^(?:usko|unko) (?:bolo|bol do|bata do|message|msg|whats ?app)|^\w+( \w+)? ko .*\bbhej(o|na| do| de| dena)\b/#) != nil { return "message" }
+    if c.firstMatch(of: #/(?i)^(?:send|write|drop|bhejo?|reply)\b.*\b(?:message|msg|whats ?app|text|to)\b|^(?:ek )?(?:message|msg|whats ?app) (?:bhej|kar|send|likh)|^(?:usko|unko) (?:bolo|bol do|bata do|message|msg|whats ?app)|^[\w'’]+( [\w'’]+)? ko .*\bbhej(o|na| do| de| dena)\b/#) != nil { return "message" }
     if text.firstMatch(of: #/(?i)^(please )?(note down\b|note kar|yaad rakh|likh (lo|le|na)\b|likhna |remember (that|my)\b)/#) != nil { return "note" }
     if text.firstMatch(of: #/(?i)^(please )?remind me\b|\byaad dila|^(?:please )?(?:add|put|schedule|create)\b.*\bcalendar\b|\bcalendar (?:mein|me|main|pe) (?:daal|add|rakh|likh)/#) != nil { return "remind" }
     if text.firstMatch(of: #/(?i)\b(reminder|note)\b.*\b(done|finished|complete|delete|remove|cancel|erase|ho gaya|ho gayi|kar diya|kar liya|hata|hatao|mita|mitao)\b|\b(delete|remove|cancel|mark|erase|forget|hata|mita)\b.*\b(reminder|note)\b/#) != nil { return "change" }
@@ -293,7 +293,7 @@ struct Reply: Sendable { var shown: String, spoken: String, lang: Lang, asking =
     let m: Grasp.Meaning = if let meant { meant } else { Grasp.read(await talker.grasp(said), of: said) }, hit = Grasp.person(in: said, people)
     var who = hit?.who ?? .none, words: String?
     if case .message(let name, let w) = m {
-      words = w
+      words = w.flatMap { $0.split(separator: " ").allSatisfy { Respect.isTitle($0) } ? nil : $0 } // "ma'am" alone is how you speak of her, not what you want to say
       if who == .none { who = name.lowercased() == "myself" ? pick("myself", from: people) : person(name, people) }
     } else if let l, person(l.split(people).who, people) != .none { return try await write(letter: l, lang) } else if let hit { words = Grasp.words(before: hit.before, after: hit.after) }
     switch who {
@@ -332,7 +332,7 @@ struct Reply: Sendable { var shown: String, spoken: String, lang: Lang, asking =
     }
     let name = c.replacing(#/(?i)^(?:(?:send|bhejo) (?:it |this )?)?(?:to|for|it'?s|its|i said|i mean|i meant|main bola|mera matlab) | (?:ko|ko bhejo|ko bhej do|ko bhejna hai)$/#, with: "").replacing(#/(?i)^(?:to|for) | (?:ko|please|yaar|bhai|okay)$/#, with: "")
     if let p = d.person {
-      if person(name, people) == .one(p) || name.isEmpty || c.contains(#/(?i)^(?:(?:on|in) )?(?:whats ?app|i ?message)(?: (?:pe|par))?$|^(?:wait|ruk\w*|ek (?:minute|second)|one (?:minute|second)|i'?ll tell you|let me tell you|batata hoon|batati hoon|bolta hoon|bolti hoon)\b.{0,25}$/#) { return await go(p, d.text, via, lang) }
+      if person(name, people) == .one(p) && !name.split(separator: " ").allSatisfy({ Respect.isTitle($0) }) || name.isEmpty || c.contains(#/(?i)^(?:(?:on|in) )?(?:whats ?app|i ?message)(?: (?:pe|par))?$|^(?:wait|ruk\w*|ek (?:minute|second)|one (?:minute|second)|i'?ll tell you|let me tell you|batata hoon|batati hoon|bolta hoon|bolti hoon)\b.{0,25}$/#) { return await go(p, d.text, via, lang) }
       return await go(p, Letter.words(text), via, lang)
     }
     // Who? The whole answer, or a name somewhere inside it.
@@ -690,6 +690,6 @@ struct Reply: Sendable { var shown: String, spoken: String, lang: Lang, asking =
     }
   }
 
-  static func isYes(_ t: String) -> Bool { t.firstMatch(of: #/(?i)^\W*((yes|yeah|yep|yup|sure|ok|okay|go ahead|do it|delete it|haan|han|haa|ha|ji|theek hai|kar do|kar de|hata do|hata de|bilkul|हाँ|हां|जी|ठीक है|कर दो|कर दे|हटा दो|हटा दे)\W*)+(yaar|please)?\W*$/#) != nil }
+  static func isYes(_ t: String) -> Bool { t.firstMatch(of: #/(?i)^\W*((yes|yeah|yep|yup|sure|ok|okay|go ahead|do it|delete it|haan|han|haa|ha|y|ji|theek hai|kar do|kar de|hata do|hata de|bilkul|हाँ|हां|जी|ठीक है|कर दो|कर दे|हटा दो|हटा दे)\W*)+(yaar|please)?\W*$/#) != nil }
   static func isNo(_ t: String) -> Bool { t.firstMatch(of: #/(?i)^\W*((no|nope|nah|(?:do not|don'?t|mat) (?:send|bhej)\w*(?: it| that)?|don'?t|cancel|stop|leave it|never ?mind|nahi|nahin|na|mat|mat karo|rehne do|rehne de|chhodo|chhod|नहीं|मत|रहने दो|रहने दे)\W*)+(yaar|please|karo|kar|it)?\W*$/#) != nil }
 }

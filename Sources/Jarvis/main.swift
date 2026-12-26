@@ -152,9 +152,6 @@ import SwiftUI
     if turn == mine, !reply.asking { mood = .waiting; leaveSoon() }
     if turn == mine { await brain.reflect(on: text); ear.people = Order.known + brain.repoNames + hands.spoken() + (await post.names()); brain.names = post.known } // for next time, never while you are about to speak
   }
-  func choose(_ yes: Bool) {
-    turn += 1; voice.stop(); yesNo = false; Task { await respond(yes ? "haan" : "nahi", aloud: false) }
-  }
 }
 
 /// Option+Space anywhere, without needing Accessibility permission.

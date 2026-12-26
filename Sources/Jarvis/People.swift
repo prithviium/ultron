@@ -11,6 +11,14 @@ func far(_ a: String, _ b: String) -> Int { // edits between two words
   for i in 1...a.count { var last = row[0]; row[0] = i; for j in 1...b.count { let keep = last + (a[i - 1] == b[j - 1] ? 0 : 1); last = row[j]; row[j] = min(keep, row[j] + 1, row[j - 1] + 1) } }
   return row[b.count]
 }
+/// "ma'am", "madam" and the "Mam" you saved are one word, and belong to the name: "Kavita ma'am" is a person, not a message.
+enum Respect {
+  private static let same = ["maam": "mam", "madam": "mam", "madame": "mam", "mam": "mam", "mem": "mam", "mams": "mam", "sir": "sir", "sirji": "sir", "ser": "sir", "bhaiya": "bhaiya", "bhaiyya": "bhaiya", "bhaia": "bhaiya", "bhaya": "bhaiya", "bhai": "bhai", "bro": "bhai", "didi": "didi", "di": "didi", "aunty": "aunty", "auntie": "aunty", "aunti": "aunty", "uncle": "uncle", "ankal": "uncle", "ji": "ji", "sahab": "saab", "saab": "saab", "sahib": "saab"]
+  static func bare(_ w: some StringProtocol) -> String { w.lowercased().folding(options: .diacriticInsensitive, locale: nil).filter { $0.isLetter || $0.isNumber } }
+  static func plain(_ w: some StringProtocol) -> String { let b = bare(w); return same[b] ?? b }
+  static func isTitle(_ w: some StringProtocol) -> Bool { same[bare(w)] != nil }
+}
+
 /// Not sure enough to pick, close enough to ask: "Did you mean Rahul?"
 func guess(_ said: String, from people: [Person]) -> Person? {
   let q = said.lowercased().filter(\.isLetter); guard q.count > 3 else { return nil }
@@ -25,8 +33,8 @@ func guess(_ said: String, from people: [Person]) -> Person? {
 /// candidates are always asked about, never guessed.
 enum Pick: Equatable { case one(Person), many([String]), none }
 func pick(_ said: String, from people: [Person]) -> Pick {
-  func squash(_ t: String) -> String { String(t.lowercased().folding(options: .diacriticInsensitive, locale: nil).filter { $0.isLetter || $0.isNumber }) }
-  func words(_ t: String) -> [String] { t.lowercased().split(whereSeparator: { !$0.isLetter && !$0.isNumber }).map(String.init) }
+  func words(_ t: String) -> [String] { t.replacing(#/['’]/#, with: "").split(whereSeparator: { !$0.isLetter && !$0.isNumber }).map { Respect.plain($0) } }
+  func squash(_ t: String) -> String { words(t).joined() }
   let q = squash(said); guard q.count > 1 else { return .none }
   if ["myself", "me", "khud", "khudko", "apneaap", "mujhe"].contains(q), let own = people.first(where: { $0.name.hasSuffix("(You)") }) { return .one(own) } // your own chat
   /// The same name twice (a chat and a contact) is one person; the entry with a number wins.
@@ -37,6 +45,8 @@ func pick(_ said: String, from people: [Person]) -> Pick {
   }
   let exact = people.filter { squash($0.name) == q }; if !exact.isEmpty { return settle(exact) }
   let asked = words(said), part = people.filter { p in let w = words(p.name); return asked.allSatisfy { a in w.contains { $0.hasPrefix(a) } } }; if !part.isEmpty { return settle(part) }
+  // "Rahul sir" when he is saved as plain Rahul
+  let name = said.split(separator: " ").filter { !Respect.isTitle($0) }.joined(separator: " "); if !name.isEmpty, name.split(separator: " ").count < asked.count { let hit = pick(name, from: people); if hit != .none { return hit } }
   guard q.count > 3 else { return .none } // too short to guess at: "Ma" is not "Mia"
   let near = people.map { p in (p, min(far(q, squash(p.name)), words(p.name).first.map { far(q, $0) } ?? 99)) }.filter { $0.1 <= (q.count > 6 ? 2 : 1) }, best = near.map(\.1).min()
   return settle(near.filter { $0.1 == best }.map(\.0))
@@ -98,6 +108,7 @@ struct Letter: Equatable {
     let w = rest.split(separator: " ").map(String.init)
     var n = w.count > 1 && ["my", "mere", "meri"].contains(w[0].lowercased()) ? 2 : 1
     for k in stride(from: min(4, w.count), through: 2, by: -1) where people.contains(where: { $0.name.lowercased().split(separator: " ").prefix(k).map(String.init) == w[..<k].map { $0.lowercased() } }) { n = k; break } // word for word: "Rahul I'm" is not a name
+    while n < w.count, Respect.isTitle(w[n]) { n += 1 }
     let words = w[n...].joined(separator: " ").replacingOccurrences(of: isQuestion ? "^$" : "^(?i)(?:that|saying|ki|:)\\s+", with: "", options: .regularExpression).trimmingCharacters(in: CharacterSet(charactersIn: " ,:\"“”"))
     if words.range(of: "(?i)^(?:ko|a message|message|msg)$", options: .regularExpression) != nil || Self.isEmptyTalk(words) { return (w[..<n].joined(separator: " "), nil) }
     return (w[..<n].joined(separator: " ").trimmingCharacters(in: CharacterSet(charactersIn: " ,:")), words.isEmpty ? nil : words)
