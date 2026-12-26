@@ -4,12 +4,12 @@ import SwiftUI
 /// Floats over everything, takes typing, and does not pull you out of the app you are in.
 final class FloorPanel: NSPanel {
   override var canBecomeKey: Bool { true }
-  override func cancelOperation(_ sender: Any?) { (delegate as? Jarvis)?.dismiss() } // Esc
+  override func cancelOperation(_ sender: Any?) { (delegate as? Ultron)?.dismiss() } // Esc
 }
 
 /// One small square that never changes size: the kolam and one small line to type in. Only an answer moves the kolam up; long ones scroll.
 struct FloorView: View {
-  @Bindable var j: Jarvis
+  @Bindable var j: Ultron
   @FocusState private var typing: Bool
   static let side = 164.0
   private var words: Bool { !j.said.isEmpty }
@@ -25,7 +25,7 @@ struct FloorView: View {
       TextField("", text: $j.typed, prompt: Text(hint).foregroundStyle(Color.flour.opacity(0.85)))
         .textFieldStyle(.plain).font(.system(size: 11)).foregroundStyle(Color.flour).focused($typing)
         .onSubmit { j.sendTyped() }.onChange(of: j.typed) { _, now in if !now.isEmpty { j.stopListening(); j.stay() } }
-        .accessibilityLabel("Message to Jarvis")
+        .accessibilityLabel("Message to Ultron")
     }
     .padding(10).frame(width: Self.side, height: Self.side).background(LinearGradient(colors: [.ember, .floor], startPoint: .topLeading, endPoint: .bottomTrailing), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
     .onHover { $0 ? j.stay() : j.leaveSoon() }

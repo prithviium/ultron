@@ -9,7 +9,7 @@ struct Notebook {
   var notes: [String] { ((try? String(contentsOf: file, encoding: .utf8)) ?? "").split(separator: "\n").map(String.init).filter { !$0.hasPrefix("#") && !$0.trimmingCharacters(in: .whitespaces).isEmpty } }
 
   func add(_ what: String, now: Date = Date()) throws {
-    var all = (try? String(contentsOf: file, encoding: .utf8)) ?? "# Jarvis's notes\n\n"
+    var all = (try? String(contentsOf: file, encoding: .utf8)) ?? "# Ultron's notes\n\n"
     if FileManager.default.fileExists(atPath: file.path), (try? String(contentsOf: file, encoding: .utf8)) == nil { throw CocoaError(.fileReadCorruptFile) } // unreadable is not empty: never write over it
     if !all.hasSuffix("\n") { all += "\n" }
     try save(all + "- \(now.formatted(Date.ISO8601FormatStyle(timeZone: .current).year().month().day())): \(what)\n")

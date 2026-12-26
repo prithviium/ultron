@@ -7,6 +7,7 @@ import MLXNN
 actor Hear {
   static let folder = URL.applicationSupportDirectory.appending(path: "Jarvis/hearing")
   static var here: Bool { FileManager.default.fileExists(atPath: folder.appending(path: "model.safetensors").path) }
+  private var bits = 4 // read from the model itself
   private var w: [String: MLXArray] = [:], letters: [Int: String] = [:], ids: [String: Int] = [:], ranks: [String: Int] = [:]
   private static let bytes: [Character: UInt8] = { // the tokenizer writes every byte as a printable letter
     var own = Array(33...126) + Array(161...172) + Array(174...255), map: [Character: UInt8] = [:]; for b in own { map[Character(UnicodeScalar(b)!)] = UInt8(b) }
@@ -19,7 +20,7 @@ actor Hear {
     ids = try JSONDecoder().decode([String: Int].self, from: Data(contentsOf: dir.appending(path: "vocab.json"))); letters = Dictionary(uniqueKeysWithValues: ids.map { ($0.value, $0.key) })
     for (i, l) in try String(contentsOf: dir.appending(path: "merges.txt"), encoding: .utf8).split(separator: "\n").enumerated() where !l.hasPrefix("#version") { ranks[String(l)] = i }
     Memory.cacheLimit = 200 << 20 // scratch space; without a limit it grows by gigabytes and the whole Mac slows down
-    w = try loadArrays(url: dir.appending(path: "model.safetensors"))
+    w = try loadArrays(url: dir.appending(path: "model.safetensors")); bits = w["model.embed_tokens.weight"]!.dim(1) / 64
     // The ear's own part comes at full size; at 8 bits it hears the same and takes half the room.
     for k in w.keys.filter({ $0.hasPrefix("audio_tower.layers.") && $0.hasSuffix(".weight") && w[$0]!.ndim == 2 }) { let q = quantized(w[k]!, groupSize: 64, bits: 8), n = String(k.dropLast(7)); w[k] = q.wq; w[n + ".scales"] = q.scales; w[n + ".offsets"] = q.biases; eval(q.wq, q.scales, q.biases!) }
     eval(Array(w.values)); Memory.clearCache()
@@ -89,13 +90,13 @@ actor Hear {
     return line(gelu(line(norm(concatenated(done, axis: 1), a + "ln_post"), a + "proj1")), a + "proj2")[0]
   }
 
-  // MARK: The writer: 28 layers, 4 bits
+  // MARK: The writer: 28 layers
 
-  private func small(_ x: MLXArray, _ k: String) -> MLXArray { quantizedMM(x, w[k + ".weight"]!, scales: w[k + ".scales"]!, biases: w[k + ".biases"]!, transpose: true, groupSize: 64, bits: 4) }
+  private func small(_ x: MLXArray, _ k: String) -> MLXArray { quantizedMM(x, w[k + ".weight"]!, scales: w[k + ".scales"]!, biases: w[k + ".biases"]!, transpose: true, groupSize: 64, bits: bits) }
   private func rms(_ x: MLXArray, _ k: String) -> MLXArray { MLXFast.rmsNorm(x, weight: w[k + ".weight"]!, eps: 1e-6) }
   private func embed(_ t: [Int]) -> MLXArray {
     let i = MLXArray(t), k = "model.embed_tokens."
-    return dequantized(w[k + "weight"]![i], scales: w[k + "scales"]![i], biases: w[k + "biases"]![i], groupSize: 64, bits: 4).expandedDimensions(axis: 0)
+    return dequantized(w[k + "weight"]![i], scales: w[k + "scales"]![i], biases: w[k + "biases"]![i], groupSize: 64, bits: bits).expandedDimensions(axis: 0)
   }
   private func think(_ x: MLXArray, _ cache: inout [(MLXArray, MLXArray)?]) -> MLXArray {
     var h = x; let l = x.dim(1), past = cache[0]?.0.dim(2) ?? 0

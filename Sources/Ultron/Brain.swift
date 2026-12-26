@@ -154,6 +154,8 @@ struct Reply: Sendable { var shown: String, spoken: String, lang: Lang, asking =
       }
     }
     if let r = try await followUp(text, lang) { return r }
+    // A yes to nothing. Left to the model, he would say "Okay, sent."
+    if waiting == nil, Self.isSend(text), text.contains(#/(?i)\b(?:send|bhej\w*)\b/#) || past.last.map({ !$0.jarvis.contains("?") }) ?? true { return text.contains(#/(?i)^\W*(?:ok|okay|theek hai)\W*$/#) ? say(lang, "Cool.", "ठीक है।") : say(lang, "Nothing is waiting for a yes.", "अभी कुछ बाकी नहीं है जिसे हाँ चाहिए।") }
     if let link, now().timeIntervalSince(link.1) < 180, let m = text.wholeMatch(of: #/(?i)\W*(?:open|show|show me|kholo|khol do|dikhao)(?: (?:it|that|this|them|me|isko|ise|usko|the (?:issue|repo|pull request|commit|page)|on (?:the )?(?:site|github)|github))*(?: (?:in|on) (\w+))?\W*|\W*(?:isko|ise|usko|yeh) (?:kholo|khol do|dikhao|open karo)\W*/#) {
       let apps = hands.apps(); var with: URL?; if let b = m.1, case .one(let p) = pick(Order.nicknames[b.lowercased()] ?? String(b), from: apps.keys.sorted().map { Person(name: $0) }) { with = apps[p.name] }
       try await hands.open(URL(string: link.0)!, with: with); return say(lang, "It's open.", "खोल दिया।")
@@ -296,11 +298,13 @@ struct Reply: Sendable { var shown: String, spoken: String, lang: Lang, asking =
   private func message(_ text: String, _ meant: Grasp.Meaning?, _ lang: Lang) async throws -> Reply {
     let said = Letter.clean(text), l = Letter.read(text), via = l?.viaMessages ?? false, people = try await post.people(whatsApp: !via)
     if let l, l.isQuestion || said.contains(#/(?i) se (?:pooch|puch)/#), person(l.split(people).who, people) != .none { return try await write(letter: l, lang) } // "ask Rahul if he's coming"
+    // "mujhe message bhejo ki doodh lana hai"
+    if let w = text.firstMatch(of: #/(?i)^\W*(?:\w+,? )?(?:mujhe|mujhko|khud ko) (?:ek )?(?:whats ?app (?:pe |par )?)?(?:message |msg )?(?:bhej|kar|likh)(?:o|na|do|de)?(?: do| de| dena)?(?: ki)? (.+)$/#)?.1, text.contains(#/(?i)\b(?:message|msg|whats ?app)\b/#), !text.contains(#/(?i)\b(?:karna|bhejna|likhna)\b/#), case .one(let own) = pick("myself", from: people) { return await go(own, String(w), via, lang) }
     let m: Grasp.Meaning = if let meant { meant } else { Grasp.read(await talker.grasp(said), of: said) }, hit = Grasp.person(in: said, people)
     var who = hit?.who ?? .none, words: String?
     if case .message(let name, let w) = m {
       words = w.flatMap { $0.split(separator: " ").allSatisfy { Respect.isTitle($0) } ? nil : Letter.tidy($0) } // "ma'am" alone is how you speak of her, not what you want to say
-      if who == .none { who = name.lowercased() == "myself" ? Letter.toSelf(said) ? pick("myself", from: people) : .none : person(name, people) }
+      if who == .none { who = name.lowercased() == "myself" ? Letter.toSelf(text) ? pick("myself", from: people) : .none : person(name, people) }
     } else if let l, person(l.split(people).who, people) != .none { return try await write(letter: l, lang) } else if let hit { words = Grasp.words(before: hit.before, after: hit.after) }
     if words == nil, case .one(let p) = who, p.name.hasSuffix("(You)"), let m = said.firstMatch(of: #/(?i)\b(?:myself|me) to (.+)$/#) { words = String(m.1) } // "a message to myself to buy milk"
     switch who {
@@ -406,6 +410,7 @@ struct Reply: Sendable { var shown: String, spoken: String, lang: Lang, asking =
     switch person(who, people) {
     case .none:
       if who.wholeMatch(of: Letter.pronoun) != nil { return ask(.letter(Draft(text: words, via: via)), say(lang, "Who do you mean?", "किसको?", asking: true)) }
+      if Grasp.onlyAsking(who) { return ask(.letter(Draft(text: words, via: via)), say(lang, "Sure. Who should I send it to?", "ठीक है। किसको भेजूँ?", asking: true)) } // "send a WhatsApp message": that is no name
       if let p = guess(who, from: people) { return ask(.letter(Draft(text: words, via: via, options: [p])), Reply(shown: lang == .english ? "Did you mean \(p.label)?" : "\(p.label) ko?", spoken: lang == .english ? "Did you mean \(p.name)?" : "\(p.name) को?", lang: lang, asking: true, yesNo: true)) }
       return ask(.letter(Draft(text: words, via: via)), Reply(shown: lang == .english ? "I can't find \"\(who)\" in your chats or contacts. Who should I send it to?" : "\"\(who)\" naam nahi mila. Kisko bhejoon?", spoken: lang == .english ? "I can't find that name. Who should I send it to?" : "यह नाम नहीं मिला। किसको भेजूँ?", lang: lang, asking: true)) // and he keeps your words
     case .many(let names):
@@ -477,7 +482,7 @@ struct Reply: Sendable { var shown: String, spoken: String, lang: Lang, asking =
     guard let octo else { throw Cannot(en: "GitHub isn't there.", hi: "GitHub नहीं है।") }
     guard gitHubAllowed == true else { return offerGitHub(what, repo, lang) }
     switch await octo.signedIn() {
-    case nil: throw Cannot(en: "GitHub's tool isn't on this Mac. Run setup.sh in Jarvis's folder once.", hi: "GitHub का tool इस Mac पर नहीं है। Jarvis के folder में setup.sh एक बार चला दे।")
+    case nil: throw Cannot(en: "GitHub's tool isn't on this Mac. Run setup.sh in Ultron's folder once.", hi: "GitHub का tool इस Mac पर नहीं है। Ultron के folder में setup.sh एक बार चला दे।")
     case false?: return await signIn(lang)
     default: break
     }
@@ -511,7 +516,7 @@ struct Reply: Sendable { var shown: String, spoken: String, lang: Lang, asking =
   // MARK: Security
 
   private var dirs: [String: URL] = [:], risks: (list: [Risk], at: Int, when: Date)?
-  /// Ultron mode: a look every day, and a word only about what is new.
+  /// Guard mode: a look every day, and a word only about what is new.
   var watching = false { didSet { keepWatch(watching, seen) } }
   var seen = Set<String>()
   var keepWatch: (Bool, Set<String>) -> Void = { _, _ in }
@@ -537,7 +542,7 @@ struct Reply: Sendable { var shown: String, spoken: String, lang: Lang, asking =
     func so(_ e: String, _ h: String, _ list: [String] = []) -> Reply { let t = en ? e : h; return Reply(shown: roman(([t] + list.map { "· " + $0 }).joined(separator: "\n")), spoken: t, lang: lang, kept: "(told them what the security check found)") }
     if case .watch(let on) = ask {
       watching = on; if on { Task { await patrol(lang, first: true) } }
-      return on ? so("Ultron mode is on. I'll look once a day and speak up only about something new.", "Ultron mode on है। रोज़ एक बार देखूँगा, और कुछ नया मिला तभी बोलूँगा।") : so("Ultron mode is off.", "Ultron mode बंद।")
+      return on ? so("Guard mode is on. I'll look once a day and speak up only about something new.", "Guard mode on है। रोज़ एक बार देखूँगा, और कुछ नया मिला तभी बोलूँगा।") : so("Guard mode is off.", "Guard mode बंद।")
     }
     if dirs.isEmpty { busy(en ? "Finding your projects…" : "Projects dhoond raha hoon…"); await learnProjects() }
     var found: [Risk] = [], broken: [String] = [], where_ = (en: "your Mac", hi: "तेरे Mac")
@@ -569,7 +574,7 @@ struct Reply: Sendable { var shown: String, spoken: String, lang: Lang, asking =
     return Reply(shown: roman(fix ? "\(head):\n\(body)" : t).trimmingCharacters(in: .whitespaces), spoken: t, lang: lang, kept: "(explained a security problem)")
   }
 
-  /// Ultron mode's daily round. Says nothing when there is nothing new.
+  /// Guard mode's daily round. Says nothing when there is nothing new.
   func patrol(_ lang: Lang, first: Bool = false) async {
     guard watching, let sentry else { return }
     await learnProjects(); halted = false; let (found, broken) = await sweep(dirs); if halted { return }
@@ -804,11 +809,11 @@ struct Reply: Sendable { var shown: String, spoken: String, lang: Lang, asking =
 
   private func sorry(_ e: Error, _ lang: Lang) -> Reply {
     switch e {
-    case PlanTrouble.noReminders: say(lang, "I'm not allowed to use Reminders. Turn Jarvis on in System Settings, Privacy & Security, Reminders.", "मुझे Reminders की permission नहीं है। System Settings, Privacy & Security, Reminders में Jarvis को on कर दे।")
-    case PlanTrouble.noCalendar: say(lang, "I'm not allowed to use your calendar. Turn Jarvis on in System Settings, Privacy & Security, Calendars.", "मुझे Calendar की permission नहीं है। System Settings, Privacy & Security, Calendars में Jarvis को on कर दे।")
-    case PostTrouble.noAccess: say(lang, "I need Accessibility for that. Turn Jarvis on in System Settings, Privacy & Security, Accessibility, then ask me again.", "इसके लिए Accessibility चाहिए। System Settings, Privacy & Security, Accessibility में Jarvis को on कर दे, फिर से बोल।")
+    case PlanTrouble.noReminders: say(lang, "I'm not allowed to use Reminders. Turn Ultron on in System Settings, Privacy & Security, Reminders.", "मुझे Reminders की permission नहीं है। System Settings, Privacy & Security, Reminders में Ultron को on कर दे।")
+    case PlanTrouble.noCalendar: say(lang, "I'm not allowed to use your calendar. Turn Ultron on in System Settings, Privacy & Security, Calendars.", "मुझे Calendar की permission नहीं है। System Settings, Privacy & Security, Calendars में Ultron को on कर दे।")
+    case PostTrouble.noAccess: say(lang, "I need Accessibility for that. Turn Ultron on in System Settings, Privacy & Security, Accessibility, then ask me again.", "इसके लिए Accessibility चाहिए। System Settings, Privacy & Security, Accessibility में Ultron को on कर दे, फिर से बोल।")
     case PostTrouble.noApp: say(lang, "WhatsApp isn't open. Open it and ask me again.", "WhatsApp खुला नहीं है। उसे खोल और फिर से बोल।")
-    case PostTrouble.noContacts: say(lang, "I can't see your contacts. Turn Jarvis on in System Settings, Privacy & Security, Contacts.", "मुझे तेरे contacts नहीं दिख रहे। System Settings, Privacy & Security, Contacts में Jarvis को on कर दे।")
+    case PostTrouble.noContacts: say(lang, "I can't see your contacts. Turn Ultron on in System Settings, Privacy & Security, Contacts.", "मुझे तेरे contacts नहीं दिख रहे। System Settings, Privacy & Security, Contacts में Ultron को on कर दे।")
     case PostTrouble.notFound(let n): Reply(shown: lang == .english ? "I couldn't find \(n) there, so I sent nothing." : "\(n) mila nahi, kuch nahi bheja.", spoken: lang == .english ? "I couldn't find them, so I sent nothing." : "वो मिला नहीं, कुछ नहीं भेजा।", lang: lang)
     case PostTrouble.draft(let n): Reply(shown: lang == .english ? "You have a half-written message to \(n). Finish or clear it first; I sent nothing." : "\(n) ko tera ek adhoora message likha hua hai. Pehle woh dekh le, maine kuch nahi bheja.", spoken: lang == .english ? "You have a half-written message there. I sent nothing." : "वहाँ तेरा एक अधूरा message है। मैंने कुछ नहीं भेजा।", lang: lang)
     case PostTrouble.twins(let n): Reply(shown: lang == .english ? "Two chats are called \(n) and I couldn't be sure which, so I sent nothing." : "\(n) naam ki do chats hain, pakka nahi tha kaunsi, isliye kuch nahi bheja.", spoken: lang == .english ? "Two chats have that name, so I sent nothing." : "उस नाम की दो chats हैं, इसलिए कुछ नहीं भेजा।", lang: lang)
@@ -825,5 +830,5 @@ struct Reply: Sendable { var shown: String, spoken: String, lang: Lang, asking =
     !t.contains(#/(?i)\?|\b(?:delete|hata)\b|हटा/#) && (isYes(t) || Letter.clean(t).wholeMatch(of: #/(?i)(?:(?:yes|yeah|yep|haan|han|ji|ok|okay|sure)[,. ]+)*(?:please )?(?:send|bhej|bhejo|send kar|bhej hi)(?: (?:it|this|that|do|de|dena|dijiye|now|na|away|please|yaar|bhai))*/#) != nil)
   }
   static func isYes(_ t: String) -> Bool { t.firstMatch(of: #/(?i)^\W*((yes|yeah|yep|yup|sure|ok|okay|go ahead|please do(?: it)?|do it|delete it|haan|han|haa|ha|y|ji|theek hai|kar do|kar de|hata do|hata de|bilkul|हाँ|हां|जी|ठीक है|कर दो|कर दे|हटा दो|हटा दे)(?:\W+|$))+(yaar|please)?\W*$/#) != nil }
-  static func isNo(_ t: String) -> Bool { t.firstMatch(of: #/(?i)^\W*((no|nope|nah|(?:do not|don'?t|mat) (?:send|bhej)\w*(?: it| that)?|don'?t|cancel|stop|leave it|never ?mind|nahi|nahin|na|mat|mat karo|rehne do|rehne de|chhodo|chhod|नहीं|मत|रहने दो|रहने दे)(?:\W+|$))+(yaar|please|karo|kar|it)?\W*$/#) != nil }
+  static func isNo(_ t: String) -> Bool { t.firstMatch(of: #/(?i)^\W*((no|nope|nah|(?:do not|don'?t|mat) (?:send|bhej)\w*(?: it| that)?|don'?t|(?:sorry\W+)?cancel(?: (?:it|that|this|the message))?|stop|leave it|never ?mind|nahi|nahin|na|mat|mat karo|rehne do|rehne de|chhodo|chhod|नहीं|मत|रहने दो|रहने दे)(?:\W+|$))+(yaar|please|karo|kar|it)?\W*$/#) != nil }
 }

@@ -61,7 +61,7 @@ struct Hub: Decodable, Sendable {
   }
 
   private func ask(_ args: [String]) async throws -> Data {
-    guard let tool else { throw Cannot(en: "GitHub's tool isn't on this Mac. Run setup.sh in Jarvis's folder once.", hi: "GitHub का tool इस Mac पर नहीं है। Jarvis के folder में setup.sh एक बार चला दे।") }
+    guard let tool else { throw Cannot(en: "GitHub's tool isn't on this Mac. Run setup.sh in Ultron's folder once.", hi: "GitHub का tool इस Mac पर नहीं है। Ultron के folder में setup.sh एक बार चला दे।") }
     let r = await hands.run(tool, ["api"] + args); guard r.ok else { throw Cannot(en: "GitHub didn't answer. Check the internet, or that you're still signed in.", hi: "GitHub ने जवाब नहीं दिया। Internet देख ले, या sign in टूट गया होगा।") }
     return Data(r.out.utf8)
   }

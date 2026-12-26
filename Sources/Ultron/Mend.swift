@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 
 /// The ear writes "यूट्यूब पे सॉन्ग चलाओ" and "git hub". This writes "YouTube pe song chalao" and "GitHub": English words in English, names as you know them.
 enum Mend {
@@ -32,10 +32,18 @@ enum Mend {
   }
   private static let plain = Set("open search in the and a an of for on is are was who what when where how why pe par ka ki ke ko se mein me main karo kar do de hai hain tha kholo khol dashboard pricing song notes note band baje kal aaj subah shaam raat malik kaun bana aur naya nayi lana up now last best can call dance daily versus whatever were cause this that with from my your please send message tell price time date open close play stop start turn write type click press bolo batao likho chalao chala mausam gaana year team match movie story still some same more most many much very every never ever over under after before about would could should there their them then than these those which while will just like love have has had here her his him she they you we me it".split(separator: " ").map(String.init))
 
+  /// A word of the language, in the Mac's own English or Hindi word list.
+  private static func isReal(_ t: String) -> Bool {
+    let w = t.trimmingCharacters(in: .punctuationCharacters), hindi = w.unicodeScalars.contains { (0x900...0x97F).contains($0.value) }
+    return !w.isEmpty && NSSpellChecker.shared.checkSpelling(of: w, startingAt: 0, language: hindi ? "hi" : "en", wrap: false, inSpellDocumentWithTag: 0, wordCount: nil).length == 0
+  }
+
   /// names: apps, sites, contacts and cities you may have meant.
-  static func words(_ said: String, names: [String]) -> String {
-    var w: [String] = []
+  /// A real word stays what it is unless it is the name: "water" once became the app "Weather". `careful: false` is only for measuring that.
+  static func words(_ said: String, names: [String], careful: Bool = true) -> String {
+    var w: [String] = [], real: [Bool] = [], latin: [Bool] = []
     for t in said.replacingOccurrences(of: "।", with: ".").replacingOccurrences(of: "。", with: ".").split(separator: " ").map(String.init) {
+      real.append(careful && isReal(t)); latin.append(!t.unicodeScalars.contains { (0x900...0x97F).contains($0.value) })
       guard t.unicodeScalars.contains(where: { (0x900...0x97F).contains($0.value) }) else { w.append(t); continue }
       let end = t.reversed().prefix { ".,?!".contains($0) }, core = String(t.dropLast(end.count)); w.append((english(core) ?? roman(core)) + String(end.reversed()))
     }
@@ -47,8 +55,8 @@ enum Mend {
         let part = w[i..<(i + n)].map { $0.trimmingCharacters(in: .punctuationCharacters) }
         if part.contains(where: { plain.contains($0.lowercased()) }) { break }
         if n > 1, w[i..<(i + n - 1)].contains(where: { $0.last.map { ".,?!".contains($0) } ?? false }) { break }
-        let k = sound(part.joined()); guard k.count > 3 else { continue }
-        for (name, s) in known where s.first == k.first || (Set("kg").contains(s.first!) && Set("kg").contains(k.first!)) { let d = gap(k, s); if d <= 0.24, d < best?.0 ?? 1 { best = (d, n, name) } }
+        let k = sound(part.joined()), most = real[i..<(i + n)].allSatisfy { $0 } ? n == 1 ? 0 : 0.1 : 0.24; guard k.count > 3 else { continue }
+        for (name, s) in known where s.first == k.first || (Set("kg").contains(s.first!) && Set("kg").contains(k.first!)) { let d = gap(k, s); if d <= most, n > 1 || !real[i] || !latin[i] || name.lowercased() == part[0].lowercased(), d < best?.0 ?? 1 { best = (d, n, name) } }
       }
       if let b = best { let last = w[i + b.1 - 1], end = String(last.reversed().prefix { ".,?!".contains($0) }.reversed()); out.append(b.2 + end); i += b.1 } else { out.append(w[i]); i += 1 }
     }

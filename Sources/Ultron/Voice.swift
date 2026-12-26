@@ -1,7 +1,7 @@
 import AVFoundation
 import COrt
 
-/// Jarvis's voice: Supertonic 3, on this Mac. It loads on the first word and leaves memory after two quiet minutes.
+/// Ultron's voice: Supertonic 3, on this Mac. It loads on the first word and leaves memory after two quiet minutes.
 @MainActor final class Voice {
   static let folder = URL.applicationSupportDirectory.appending(path: "Jarvis/voice")
   private let engine = AVAudioEngine(), player = AVAudioPlayerNode()

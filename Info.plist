@@ -1,21 +1,21 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
-  <key>CFBundleName</key><string>Jarvis</string>
+  <key>CFBundleName</key><string>Ultron</string>
   <key>CFBundleIdentifier</key><string>in.prithvi.jarvis</string>
-  <key>CFBundleExecutable</key><string>Jarvis</string>
+  <key>CFBundleExecutable</key><string>Ultron</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>2.1</string>
   <key>LSMinimumSystemVersion</key><string>26.0</string>
   <key>LSUIElement</key><true/>
-  <key>NSMicrophoneUsageDescription</key><string>Jarvis listens only after you press its shortcut. Your voice stays on this Mac.</string>
-  <key>NSSpeechRecognitionUsageDescription</key><string>Jarvis turns what you say into text on this Mac.</string>
-  <key>NSRemindersFullAccessUsageDescription</key><string>Jarvis adds and reads your reminders when you ask, and tells you when one is due.</string>
-  <key>NSCalendarsFullAccessUsageDescription</key><string>Jarvis adds events and tells you your plans when you ask.</string>
-  <key>NSContactsUsageDescription</key><string>Jarvis finds the right person when you ask it to message someone.</string>
-  <key>NSAppleEventsUsageDescription</key><string>Jarvis sends an iMessage through the Messages app after you say yes.</string>
-  <key>NSDownloadsFolderUsageDescription</key><string>Jarvis looks here only when you ask it to find or open a file.</string>
-  <key>NSDocumentsFolderUsageDescription</key><string>Jarvis looks here only when you ask it to find or open a file.</string>
-  <key>NSDesktopFolderUsageDescription</key><string>Jarvis looks here only when you ask it to find or open a file.</string>
-  <key>NSBluetoothAlwaysUsageDescription</key><string>Jarvis turns Bluetooth on or off when you ask.</string>
+  <key>NSMicrophoneUsageDescription</key><string>Ultron listens only after you press its shortcut. Your voice stays on this Mac.</string>
+  <key>NSSpeechRecognitionUsageDescription</key><string>Ultron turns what you say into text on this Mac.</string>
+  <key>NSRemindersFullAccessUsageDescription</key><string>Ultron adds and reads your reminders when you ask, and tells you when one is due.</string>
+  <key>NSCalendarsFullAccessUsageDescription</key><string>Ultron adds events and tells you your plans when you ask.</string>
+  <key>NSContactsUsageDescription</key><string>Ultron finds the right person when you ask it to message someone.</string>
+  <key>NSAppleEventsUsageDescription</key><string>Ultron sends an iMessage through the Messages app after you say yes.</string>
+  <key>NSDownloadsFolderUsageDescription</key><string>Ultron looks here only when you ask it to find or open a file.</string>
+  <key>NSDocumentsFolderUsageDescription</key><string>Ultron looks here only when you ask it to find or open a file.</string>
+  <key>NSDesktopFolderUsageDescription</key><string>Ultron looks here only when you ask it to find or open a file.</string>
+  <key>NSBluetoothAlwaysUsageDescription</key><string>Ultron turns Bluetooth on or off when you ask.</string>
 </dict></plist>

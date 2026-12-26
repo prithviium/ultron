@@ -1,5 +1,5 @@
 #!/bin/bash
-# Makes a certificate only for signing Jarvis on this Mac, in a keychain of its own (the login keychain is not touched, and nothing is
+# Makes a certificate only for signing Ultron on this Mac, in a keychain of its own (the login keychain is not touched, and nothing is
 # set to trust it). With it every build counts as the same app, so macOS keeps the permissions you gave. To undo: delete the folder.
 set -e
 D="$HOME/Library/Application Support/Jarvis/signing" K="$HOME/Library/Application Support/Jarvis/signing/jarvis.keychain-db"

@@ -48,7 +48,7 @@ struct Thing: Sendable, Equatable { let id: Int, kind: String, label: String, va
     if !f.allowed { throw Self.closed(front()) } // still so after three seconds: not just an app that is starting
     seen = Dictionary(uniqueKeysWithValues: zip(f.things.map(\.id), f.els)); last = f.things; return f.things
   }
-  static func closed(_ app: String) -> Cannot { Cannot(en: "I'm not allowed in \(app.isEmpty ? "other apps" : app). System Settings, Privacy & Security, Accessibility, click Jarvis, then Choose Apps, and add \(app.isEmpty ? "the ones you want" : "it").", hi: "मुझे \(app.isEmpty ? "दूसरे apps" : app) में permission नहीं है। System Settings, Privacy & Security, Accessibility, Jarvis पर click कर, फिर Choose Apps में \(app.isEmpty ? "जो चाहिए" : "इसे") add कर दे।") }
+  static func closed(_ app: String) -> Cannot { Cannot(en: "I'm not allowed in \(app.isEmpty ? "other apps" : app). System Settings, Privacy & Security, Accessibility, click Ultron, then Choose Apps, and add \(app.isEmpty ? "the ones you want" : "it").", hi: "मुझे \(app.isEmpty ? "दूसरे apps" : app) में permission नहीं है। System Settings, Privacy & Security, Accessibility, Ultron पर click कर, फिर Choose Apps में \(app.isEmpty ? "जो चाहिए" : "इसे") add कर दे।") }
 
   private nonisolated static func look(_ pid: pid_t) -> Found {
     let root = AXUIElementCreateApplication(pid); AXUIElementSetMessagingTimeout(root, 1)

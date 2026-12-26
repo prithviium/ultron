@@ -9,7 +9,7 @@ import Speech
   var calm = false // you are dictating a message: people stop to think
   /// How long a silence means you are done. After "search for" or "and" something is still to come.
   private func patience(_ t: String, whole: Bool, _ usual: Double) -> Double { calm || t.contains(#/(?i)\b(?:for|of|the|and|an?|my|with|ki|aur)\W*$/#) ? 1.6 : whole ? 0.5 : usual }
-  static let names = ["Jarvis", "WhatsApp", "YouTube", "Spotify", "GitHub", "gym", "meeting"]
+  static let names = ["Ultron", "WhatsApp", "YouTube", "Spotify", "GitHub", "gym", "meeting"]
   private let engine = AVAudioEngine()
   private var analyzer: SpeechAnalyzer?
   private var feed: AsyncStream<AnalyzerInput>.Continuation?
@@ -19,7 +19,7 @@ import Speech
 
   enum Trouble: Error { case noMicrophone, noSpeechPack }
 
-  /// Everything slow, done once when Jarvis starts, so that nothing stands between the key and the microphone.
+  /// Everything slow, done once when Ultron starts, so that nothing stands between the key and the microphone.
   private var format: AVAudioFormat?
   func prepare() async throws -> AVAudioFormat {
     if let format { return format }

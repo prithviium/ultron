@@ -1,4 +1,4 @@
-# Jarvis
+# Ultron
 
 A small, free voice assistant for the Mac that talks like a close friend, in English, Hindi and Hinglish. It hears, thinks and speaks on your Mac: no account, no API key, no cloud AI.
 
@@ -13,7 +13,7 @@ Press **Option+Space**, talk, and he answers in a small square in the corner. Th
 - **Opens and closes**: "YouTube kholo", "find my resume pdf", "close Safari"
 - **Changes settings**: volume, brightness, dark mode, Wi-Fi, Bluetooth, music, lock, sleep, restart
 - **Works inside apps you allow**: "click New Note", "type buy milk", "press command S", "Notes mein naya note bana aur likh doodh lana hai"
-- **Guards your code**: "is my code safe", "check payday for security", "is my Mac secure", then "explain the second one", "how do I fix it", "open it". "Ultron mode on" looks once a day and speaks up only about something new
+- **Guards your code**: "is my code safe", "check payday for security", "is my Mac secure", then "explain the second one", "how do I fix it", "open it". "Guard mode on" looks once a day and speaks up only about something new
 - **Watches your GitHub**: "what happened on my GitHub", "latest issue", "check the jarvis repo", "any pull requests on noah", "how much did I use GitHub today", then "open it"
 - **Looks things up** and tells you: weather, news, "who was the ruler of France in 1800". "Search running shoes on Amazon" searches there. Say the browser ("open GitHub in Safari", "search it in the browser") and he opens it there instead
 
@@ -35,7 +35,7 @@ You need an Apple silicon Mac with macOS 26 or later, Xcode, about 8 GB of free 
 
 For better answers to questions about the world you can add a free [Tavily](https://app.tavily.com) key (1,000 searches a month, no card) with `./searchkey.sh`. Without it he reads Wikipedia and Google News.
 
-The first time he runs, he asks whether he may look at your GitHub. Say yes and GitHub's own page opens: paste the short code he shows and approve. He never sees your password. The sign-in GitHub gives its tool could also change things; Jarvis has no code that does, he only reads. Say "disconnect GitHub" to stop him, and `gh auth logout` to remove the sign-in itself.
+The first time he runs, he asks whether he may look at your GitHub. Say yes and GitHub's own page opens: paste the short code he shows and approve. He never sees your password. The sign-in GitHub gives its tool could also change things; Ultron has no code that does, he only reads. Say "disconnect GitHub" to stop him, and `gh auth logout` to remove the sign-in itself.
 
 macOS asks for each permission the first time it is needed. WhatsApp, and any app he should click or type in, needs Accessibility: under "Choose Apps", pick only the apps you want him in.
 
@@ -50,7 +50,7 @@ macOS asks for each permission the first time it is needed. WhatsApp, and any ap
 ## Tests
 
 ```bash
-J=build/Jarvis.app/Contents/MacOS/Jarvis
+J=build/Ultron.app/Contents/MacOS/Ultron
 $J --check     # times, names, orders, spelling
 $J --flow      # whole conversations with made-up people; sends nothing
 $J --route 0   # everyday lines through the sorter (and --route 1)
@@ -63,4 +63,4 @@ $J --hard 3    # sentences the rules never saw, through the real model (and 0, 2
 
 ## License
 
-Jarvis is under the [MIT License](LICENSE).
+Ultron is under the [MIT License](LICENSE).

@@ -96,7 +96,7 @@ let nothing = Cannot(en: "Nothing is playing that I can control.", hi: "कु�
       for _ in 0..<6 { try await Task.sleep(for: .milliseconds(250)); if await playing() == (m == .play) { return 0 } } // the command always says yes, so look
       throw Cannot(en: m == .play ? "It didn't start playing." : "It's still playing. That app doesn't listen to me.", hi: m == .play ? "चला नहीं।" : "अभी भी चल रहा है। वो app मेरी सुनता नहीं।")
     case .screenshot:
-      guard CGPreflightScreenCaptureAccess() || CGRequestScreenCaptureAccess() else { throw Cannot(en: "I need Screen Recording for that. Turn Jarvis on in System Settings, Privacy & Security, Screen Recording.", hi: "इसके लिए Screen Recording चाहिए। System Settings, Privacy & Security, Screen Recording में Jarvis को on कर दे।") }
+      guard CGPreflightScreenCaptureAccess() || CGRequestScreenCaptureAccess() else { throw Cannot(en: "I need Screen Recording for that. Turn Ultron on in System Settings, Privacy & Security, Screen Recording.", hi: "इसके लिए Screen Recording चाहिए। System Settings, Privacy & Security, Screen Recording में Ultron को on कर दे।") }
       let f = Date.now.formatted(Date.ISO8601FormatStyle(timeZone: .current).year().month().day().dateTimeSeparator(.space).time(includingFractionalSeconds: false)).replacingOccurrences(of: ":", with: ".")
       let file = Self.shots.appending(path: "Screenshot \(f).png")
       guard await run("/usr/sbin/screencapture", ["-x", file.path]).ok, FileManager.default.fileExists(atPath: file.path) else { throw Cannot(en: "The screenshot didn't work.", hi: "Screenshot हुआ नहीं।") }
@@ -144,7 +144,7 @@ let nothing = Cannot(en: "Nothing is playing that I can control.", hi: "कु�
     words.removeAll { w in if ["folder", "folders"].contains(w) { folder = true }; return ["folder", "folders", "file", "files", "document", "documents", "photo", "photos", "image", "images", "picture", "pictures", "pic", "video", "videos", "ka", "ki", "ke", "wala", "wali", "of", "the", "my", "mera", "meri", "presentation", "spreadsheet", "excel"].contains(w) }
     guard !words.isEmpty else { return [] }
     let hits = await spotlight(words.map { "kMDItemFSName == \"*\($0)*\"cd" }.joined(separator: " && ") + (folder ? " && kMDItemContentType == \"public.folder\"" : ""))
-    if hits.isEmpty, !shut.isEmpty { throw Cannot(en: "I'm not allowed to look in \(shut.joined(separator: ", ")). Turn it on for Jarvis in System Settings, Privacy & Security, Files & Folders.", hi: "मुझे \(shut.joined(separator: ", ")) देखने की permission नहीं है। System Settings, Privacy & Security, Files & Folders में Jarvis को on कर दे।") }
+    if hits.isEmpty, !shut.isEmpty { throw Cannot(en: "I'm not allowed to look in \(shut.joined(separator: ", ")). Turn it on for Ultron in System Settings, Privacy & Security, Files & Folders.", hi: "मुझे \(shut.joined(separator: ", ")) देखने की permission नहीं है। System Settings, Privacy & Security, Files & Folders में Ultron को on कर दे।") }
     return hits.map { ($0, Self.used($0)) }.sorted { $0.1 > $1.1 }.map(\.0)
   }
   private func spotlight(_ query: String) async -> [URL] {

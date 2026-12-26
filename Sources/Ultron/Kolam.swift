@@ -6,7 +6,7 @@ extension Color {
   static let ember = Color(red: 0.87, green: 0.36, blue: 0.05), floor = Color(red: 0.60, green: 0.05, blue: 0.09), flour = Color(red: 1, green: 0.97, blue: 0.91), turmeric = Color(red: 1, green: 0.83, blue: 0.42)
 }
 
-/// Jarvis's face: a grid of dots, and one unbroken line that is drawn as he works. It stays open while he waits for your yes, and
+/// Ultron's face: a grid of dots, and one unbroken line that is drawn as he works. It stays open while he waits for your yes, and
 /// closes when the job is done. Every request (`seed`) draws a different kolam.
 struct Kolam: View {
   var mood: Mood

@@ -1,5 +1,5 @@
 #!/bin/bash
-# Fetches what build.sh and Jarvis need, all free: ONNX Runtime and MLX's shaders (vendor/), the voice (385 MB), the listening model (1.6 GB) and the chat model (5.2 GB).
+# Fetches what build.sh and Ultron need, all free: ONNX Runtime and MLX's shaders (vendor/), the voice (385 MB), the listening model (1.6 GB) and the chat model (5.2 GB).
 set -e
 cd "$(dirname "$0")"
 HOME_DIR="$HOME/Library/Application Support/Jarvis" T=$(mktemp -d)

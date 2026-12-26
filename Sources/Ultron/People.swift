@@ -71,7 +71,7 @@ struct Letter: Equatable {
     var before = ""
     while s != before {
       before = s
-      for (p, w) in [("(?<=^|\\s)(?:u+m+|u+h+|e+r+m*|hm+)[,.]?(?=\\s|$)", " "), ("(?<=^|\\s)\\w{1,4}[-–—]+ ", ""), ("^(?:please|zara|jarvis|hey|hi jarvis|okay|ok|so|and|then|arre|arey|yaar|bhai|now|just|can you|could you|will you|would you|i want you to|i want to|i wanna|i need to|i need you to|i would like to|i'd like to|i have to|let's|mujhe|mereko|ab|abhi|accha|acha)[,.]?\\s+(?=\\S)", ""), ("(?<!^)(?<=message|msg|text|whatsapp|\\bit),?\\s+(?:for me|please|right now|now|yaar|bhai|okay)$", ""), ("^(\\w+(?: it)?) \\1(?=\\s)", "$1"), ("\\s+", " ")] where !message || p.hasPrefix("(?<=") || p == "\\s+" { s = s.replacingOccurrences(of: "(?i)" + p, with: w, options: .regularExpression).trimmingCharacters(in: .whitespaces) }
+      for (p, w) in [("(?<=^|\\s)(?:u+m+|u+h+|e+r+m*|hm+)[,.]?(?=\\s|$)", " "), ("(?<=^|\\s)\\w{1,4}[-–—]+ ", ""), ("^(?:please|zara|ultron|jarvis|hey|hi (?:ultron|jarvis)|okay|ok|so|and|then|arre|arey|yaar|bhai|now|just|can you|could you|will you|would you|i want you to|i want to|i wanna|i need to|i need you to|i would like to|i'd like to|i have to|let's|mujhe|mereko|ab|abhi|accha|acha)[,.]?\\s+(?=\\S)", ""), ("(?<!^)(?<=message|msg|text|whatsapp|\\bit),?\\s+(?:for me|please|right now|now|yaar|bhai|okay)$", ""), ("^(\\w+(?: it)?) \\1(?=\\s)", "$1"), ("\\s+", " ")] where !message || p.hasPrefix("(?<=") || p == "\\s+" { s = s.replacingOccurrences(of: "(?i)" + p, with: w, options: .regularExpression).trimmingCharacters(in: .whitespaces) }
     }
     return s
   }
@@ -160,7 +160,7 @@ enum PostTrouble: Error { case noAccess, noApp, noContacts, notFound(String), dr
 @MainActor final class MacPost: Post {
   private var book: (Date, [Person])?
   var stopped: @MainActor () -> Bool = { false } // you called him again or closed him while he was sending
-  var letGo: @MainActor () -> Void = {} // Jarvis's own window must give up the keyboard before he types into WhatsApp
+  var letGo: @MainActor () -> Void = {} // Ultron's own window must give up the keyboard before he types into WhatsApp
   func people(whatsApp: Bool) async throws -> [Person] {
     if whatsApp, !WhatsApp.allowed() { throw PostTrouble.noAccess }
     let rows = whatsApp ? try await WhatsApp.rowsNow() : (try? WhatsApp.rows()) ?? []

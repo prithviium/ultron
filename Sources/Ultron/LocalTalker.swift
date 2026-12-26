@@ -6,7 +6,7 @@ import MLXLLM
 import MLXLMCommon
 import Tokenizers
 
-/// The friend: an open model on this Mac. It loads when you call Jarvis and leaves memory after ten quiet minutes, sooner when memory runs short.
+/// The friend: an open model on this Mac. It loads when you call Ultron and leaves memory after ten quiet minutes, sooner when memory runs short.
 actor LocalTalker: Talker {
   static let folder = URL.applicationSupportDirectory.appending(path: "Jarvis/model")
   private var loading: Task<ModelContainer, Error>?

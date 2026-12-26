@@ -6,7 +6,7 @@ import CoreAudio
 import EventKit
 import SwiftUI
 
-@MainActor @Observable final class Jarvis: NSObject, NSApplicationDelegate, NSWindowDelegate {
+@MainActor @Observable final class Ultron: NSObject, NSApplicationDelegate, NSWindowDelegate {
   var mood = Mood.waiting
   var level = 0.0
   var seed = Int.random(in: 0..<42)
@@ -40,10 +40,10 @@ import SwiftUI
     let host = NSHostingController(rootView: FloorView(j: self)); host.sizingOptions = .preferredContentSize
     panel.contentViewController = host
     item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-    item.button?.image = NSImage(systemSymbolName: "circle.grid.3x3", accessibilityDescription: "Jarvis")
+    item.button?.image = NSImage(systemSymbolName: "circle.grid.3x3", accessibilityDescription: "Ultron")
     let menu = NSMenu()
-    menu.addItem(withTitle: "Talk to Jarvis (Option+Space)", action: #selector(call), keyEquivalent: "").target = self
-    menu.addItem(.separator()); menu.addItem(withTitle: "Quit Jarvis", action: #selector(NSApplication.terminate), keyEquivalent: "q")
+    menu.addItem(withTitle: "Talk to Ultron (Option+Space)", action: #selector(call), keyEquivalent: "").target = self
+    menu.addItem(.separator()); menu.addItem(withTitle: "Quit Ultron", action: #selector(NSApplication.terminate), keyEquivalent: "q")
     item.menu = menu
     Shortcut.onPress = { [weak self] in self?.call() }
     for (center, name) in [(NotificationCenter.default, Notification.Name.EKEventStoreChanged), (NSWorkspace.shared.notificationCenter, NSWorkspace.didWakeNotification)] {
@@ -135,7 +135,7 @@ import SwiftUI
         if text.isEmpty { typed.isEmpty ? asking ? be(.asking) : dismiss() : be(.waiting) } else { await respond(text, aloud: true) }
       } catch {
         opening = false; guard turn == mine else { return }
-        be(.waiting); said = (error as? Ear.Trouble) == .noMicrophone ? "I can't use the microphone. Allow Jarvis in System Settings, Privacy & Security, Microphone." : "I couldn't start listening. You can still type to me."
+        be(.waiting); said = (error as? Ear.Trouble) == .noMicrophone ? "I can't use the microphone. Allow Ultron in System Settings, Privacy & Security, Microphone." : "I couldn't start listening. You can still type to me."
         print("ear: \(error)")
       }
     }
@@ -187,12 +187,14 @@ MainActor.assumeIsolated {
   if CommandLine.arguments.dropFirst().first == "--where" { Task { await Check.whereTo(); exit(0) }; dispatchMain() }
   if CommandLine.arguments.dropFirst().first == "--smart" { Task { await Check.smart(); exit(0) }; dispatchMain() }
   if CommandLine.arguments.dropFirst().first == "--live" { Task { await Check.live(Array(CommandLine.arguments.dropFirst(2))); exit(0) }; dispatchMain() }
+  if CommandLine.arguments.dropFirst().first == "--ear" { Task { await Check.ear(Array(CommandLine.arguments.dropFirst(2))); exit(0) }; dispatchMain() }
+  if CommandLine.arguments.dropFirst().first == "--mend" { Task { await Check.mend(Array(CommandLine.arguments.dropFirst(2))); exit(0) }; dispatchMain() }
   if CommandLine.arguments.dropFirst().first == "--dice" { Task { await Check.dice(UInt64(CommandLine.arguments[2])!); exit(0) }; dispatchMain() }
   if CommandLine.arguments.dropFirst().first == "--flow" { Task { await Check.flow(); exit(0) }; dispatchMain() }
   if CommandLine.arguments.dropFirst().first == "--route" { Task { await Check.route(Int(CommandLine.arguments[2])!); exit(0) }; dispatchMain() }
   if CommandLine.arguments.dropFirst().first == "--chat" { Task { await Check.chat(Array(CommandLine.arguments.dropFirst(2))); exit(0) }; NSApplication.shared.setActivationPolicy(.accessory); NSApplication.shared.run() }
-  let app = NSApplication.shared, jarvis = Jarvis()
-  app.delegate = jarvis
+  let app = NSApplication.shared, ultron = Ultron()
+  app.delegate = ultron
   app.setActivationPolicy(.accessory)
-  withExtendedLifetime(jarvis) { app.run() }
+  withExtendedLifetime(ultron) { app.run() }
 }

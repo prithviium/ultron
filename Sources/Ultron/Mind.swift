@@ -38,7 +38,7 @@ import Foundation
     turns.removeAll { !gone.isDisjoint(with: Notebook.keywords($0.you + " " + $0.jarvis)) }; keep()
   }
   func forgetAll() { facts = []; turns = []; write(); if let log { try? FileManager.default.removeItem(at: log) } }
-  private func write() { if let file { save(Data(("# What Jarvis remembers about you\n\n" + facts.joined(separator: "\n") + "\n").utf8), file) } }
+  private func write() { if let file { save(Data(("# What Ultron remembers about you\n\n" + facts.joined(separator: "\n") + "\n").utf8), file) } }
   private func save(_ d: Data, _ u: URL) {
     try? FileManager.default.createDirectory(at: u.deletingLastPathComponent(), withIntermediateDirectories: true)
     try? d.write(to: u, options: .atomic); try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: u.path) // for your eyes only

@@ -1,7 +1,7 @@
 import CryptoKit
 import Foundation
 
-/// One thing that is wrong. A leaked key is never in here, only where it is: the scanner hides it before Jarvis sees anything.
+/// One thing that is wrong. A leaked key is never in here, only where it is: the scanner hides it before Ultron sees anything.
 struct Risk: Sendable, Equatable {
   enum Kind: String, Sendable { case key, package, mac }
   var kind: Kind, level: Double, project: String, what: (en: String, hi: String), why: (en: String, hi: String), fix: (en: String, hi: String), link: String, mark: String
@@ -135,11 +135,11 @@ enum Report {
 }
 
 enum GuardAsk: Equatable { case all, mac, project(String), watch(Bool)
-  /// "is my code safe", "check payday for security", "mera Mac safe hai kya", "Ultron mode on". names: your projects.
+  /// "is my code safe", "check payday for security", "mera Mac safe hai kya", "guard mode on". names: your projects.
   static func read(_ said: String, _ names: [String]) -> GuardAsk? {
     let low = said.lowercased(), words = low.split(whereSeparator: { !$0.isLetter && !$0.isNumber && !"-_.".contains($0) }).map { $0.trimmingCharacters(in: CharacterSet(charactersIn: ".-")) }, line = " " + words.joined(separator: " ") + " "
     func has(_ p: String) -> Bool { line.range(of: " (?:\(p)) ", options: .regularExpression) != nil }
-    if has("ultron|guard mode|security mode") || has("watch my (?:code|projects?|repos?)") { return .watch(!has("off|stop|band|bandh|disable|hata|hatao")) }
+    if has("ultron mode|guard mode|security mode") || has("watch my (?:code|projects?|repos?)") { return .watch(!has("off|stop|band|bandh|disable|hata|hatao")) }
     let theme = has("security|secure|safe|surakshit|vulnerab\\w+|vulnerabilit\\w+|hacked|leaks?|leaked|holes?|unsafe|api keys?|secrets?"), scan = has("scan|audit")
     guard theme || scan, !has("search|google|drink|eat|food|love|relationship|travel|safe (?:to|journey|trip|side)|be safe|stay safe|feel|social security|guard|job|jobs|course|exam") else { return nil }
     let known = names.filter { let k = $0.lowercased(); return words.contains(k) || line.contains(" " + k.replacingOccurrences(of: "-", with: " ") + " ") || line.contains(" " + (k.split(separator: "/").last ?? "") + " ") }.max { $0.count < $1.count }

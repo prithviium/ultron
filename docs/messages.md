@@ -1,14 +1,14 @@
-# How Jarvis handles a message conversation
+# How Ultron handles a message conversation
 
-Jarvis is a voice assistant for the Mac. You press a key, say one sentence, and it answers. A message to a friend on WhatsApp usually takes several sentences, each heard by a speech model that makes mistakes. This document says what Jarvis must do with each sentence.
+Ultron is a voice assistant for the Mac. You press a key, say one sentence, and it answers. A message to a friend on WhatsApp usually takes several sentences, each heard by a speech model that makes mistakes. This document says what Ultron must do with each sentence.
 
-A wrong message to a real person cannot be taken back. Asking once too often costs two seconds. When those two pull apart, Jarvis asks.
+A wrong message to a real person cannot be taken back. Asking once too often costs two seconds. When those two pull apart, Ultron asks.
 
 ## What went wrong
 
 These come from one evening of real use. Names are changed. "Heard" is what the speech model wrote, not always what was said.
 
-| Situation | Heard | What Jarvis did | What it should have done |
+| Situation | Heard | What Ultron did | What it should have done |
 |---|---|---|---|
 | Asking "Send to Kavita Mam: ma'am?" | Send a WhatsApp message to Kavita. | Took it as a yes and tried to send "ma'am". An unfinished draft in the chat stopped it. | Started a new message to Kavita and asked for the words |
 | Asking "Send to Kavita Mam: Right, that is it?" | Is it 22 new files, or is the total 22? | Dropped the message without a word and chatted about files | Taken the sentence as the new words and asked again |
@@ -21,7 +21,7 @@ These come from one evening of real use. Names are changed. "Heard" is what the 
 
 ## The four states
 
-| State | What Jarvis knows | What it asks |
+| State | What Ultron knows | What it asks |
 |---|---|---|
 | Idle | nothing | nothing |
 | Need person | maybe the words, maybe up to five possible people | "Who should I send it to?" or "Did you mean Kavita Mam?" |

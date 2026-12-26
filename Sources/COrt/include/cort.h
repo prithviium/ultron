@@ -1,4 +1,4 @@
-// The little of ONNX Runtime that Jarvis's voice needs: open a model, run it on float or int64 tensors, get one float tensor back.
+// The little of ONNX Runtime that Ultron's voice needs: open a model, run it on float or int64 tensors, get one float tensor back.
 #include <stddef.h>
 #include <stdint.h>
 typedef struct { const char *name; const void *data; int is_int64; const int64_t *shape; int rank; } cort_in;
