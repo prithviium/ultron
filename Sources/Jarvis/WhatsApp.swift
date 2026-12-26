@@ -63,7 +63,10 @@ import ApplicationServices
     let how = NSWorkspace.OpenConfiguration(); how.activates = true
     _ = try await NSWorkspace.shared.openApplication(at: url, configuration: how)
     var now = try await wait(6) { inFront && !$0.title.isEmpty || !$0.rows.isEmpty && inFront }
-    if now.title != name || person.mark != nil {
+    // The open chat may be the other one of two with this name: it is right when its last message is the one in the list.
+    func same(_ l: Look, _ last: Latest) -> Bool { l.bubbles.suffix(3).contains { let b = text($0, "AXDescription"); return b.ranges(of: last.time).contains { $0.lowerBound == b.startIndex || !b[b.index(before: $0.lowerBound)].isNumber } || (last.text.count > 3 && b.contains(last.text.prefix(25))) } }
+    let listed = now.rows.filter { $0.name == name }, was = now.title == name
+    if !was || person.mark != nil || listed.count != 1 || !(Latest(name: name, row: listed[0].value).map { same(now, $0) } ?? false) {
       let mine = now.rows.filter { $0.name == name && (person.mark == nil || Latest(name: name, row: $0.value)?.time == person.mark) }
       if mine.count > 1 || (person.mark != nil && mine.isEmpty) { throw PostTrouble.twins(name) }
       let last = mine.first.flatMap { Latest(name: name, row: $0.value) }
@@ -78,8 +81,9 @@ import ApplicationServices
       // Two chats with one name have one title too: there, the last message must also be the one in the list.
       func right(_ l: Look) -> Bool {
         guard l.title == name else { return false }; guard person.mark != nil, let last else { return true }
-        return l.bubbles.suffix(3).contains { let b = text($0, "AXDescription"); return b.contains(last.time) || (last.text.count > 3 && b.contains(last.text.prefix(25))) }
+        return same(l, last)
       }
+      if was { try await pause(500) } // the title was right before the press too
       guard let opened = try? await wait(3, right) else { throw PostTrouble.wrongChat }
       now = opened
     }
@@ -87,12 +91,13 @@ import ApplicationServices
   }
 
   /// Only ever called after your yes. Every step is checked, and nothing is pressed unless the right chat holds exactly this text.
-  static func send(_ message: String, to person: Person) async throws {
+  static func send(_ message: String, to person: Person, stopped: @MainActor () -> Bool) async throws {
     let name = person.name, before = NSWorkspace.shared.frontmostApplication, mouse = CGEvent(source: nil)?.location
     defer { if let mouse { CGWarpMouseCursorPosition(mouse) }; if before?.bundleIdentifier != id { before?.activate() } }
     let now = try await goTo(person)
     if !now.draft.isEmpty, now.draft != message { throw PostTrouble.draft(name) } // something you were writing: never written over
     guard let box = now.ids["ChatBar_ComposerTextView"] else { throw PostTrouble.wrongChat }
+    if await stopped() { throw PostTrouble.stopped }
     try await focus(box); if now.draft.isEmpty { try type(message) }
     guard let ready = try? await wait(3, { $0.draft == message && $0.send != nil && $0.title == name }), ready.send != nil, inFront else {
       let l = try? look()
@@ -103,6 +108,10 @@ import ApplicationServices
     var said: [Int32] = []
     for _ in 0..<4 {
       try await pause(350)
+      if said.isEmpty, await stopped() { // the last moment to change your mind; his own words are taken back
+        if now.draft.isEmpty, let l = try? look(), l.title == name, l.draft == message { AXUIElementSetAttributeValue(box, "AXValue" as CFString, "" as CFString) }
+        throw PostTrouble.stopped
+      }
       guard let l = try? look(), l.title == name, l.draft == message, let button = l.send else { break }
       said.append(AXUIElementPerformAction(button, "AXPress" as CFString).rawValue)
       if (try? await wait(1.2, { $0.draft.isEmpty })) != nil { break }

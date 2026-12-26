@@ -30,7 +30,7 @@ enum Steps {
     t.label.contains(#/(?i)\b(?:send|submit|post|publish|share|reply|tweet|delete|remove|erase|trash|discard|clear (?:history|data|cache|chat|recents|all data)|empty|reset|uninstall|format|buy|pay|purchase|order|checkout|subscribe|book|transfer|donate|confirm|agree|accept|allow|approve|authorize|sign out|log ?out|turn off|disable|deactivate|unfollow|block|replace|overwrite|don['’]t save|quit|shut down|restart|install|call|bhejo|hatao)\b/#)
   }
   /// Return sends in a chat and runs in a terminal.
-  static func returnIsRisky(in app: String) -> Bool { app.contains(#/(?i)whatsapp|messages|telegram|discord|slack|teams|mail|instagram|signal|terminal|iterm|warp|cmux|ghostty|claude|chatgpt|cursor|codex/#) }
+  static func returnIsRisky(in app: String) -> Bool { app.contains(#/(?i)whatsapp|messages|telegram|discord|slack|teams|mail|instagram|signal|terminal|iterm|warp|cmux|ghostty|claude|chatgpt|cursor|codex|messenger|gmail|inbox|outlook|linkedin|twitter| \/ x\b/#) }
   /// Apps he stays out of, whatever is allowed: your secrets and the Mac's own locks.
   static func isClosed(_ app: String) -> Bool { app.contains(#/(?i)keychain|passwords|1password|bitwarden|lastpass|dashlane|wallet|securityagent|universalaccess/#) }
 

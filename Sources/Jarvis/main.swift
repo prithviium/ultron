@@ -27,7 +27,7 @@ import SwiftUI
   @ObservationIgnored private let post = MacPost()
   @ObservationIgnored private let hands = MacHands()
   @ObservationIgnored private let eyes = MacEyes()
-  @ObservationIgnored private lazy var brain = Brain(talker: talker, planner: planner, post: post, hands: hands, eyes: eyes, octo: MacOcto(hands), memory: .real())
+  @ObservationIgnored private lazy var brain = Brain(talker: talker, planner: planner, post: post, hands: hands, eyes: eyes, octo: MacOcto(hands), sentry: MacSentry(), memory: .real())
   @ObservationIgnored private var placed = false
   @ObservationIgnored private var leaving: Task<Void, Never>?
   @ObservationIgnored private var watching: Task<Void, Never>?
@@ -50,12 +50,16 @@ import SwiftUI
       center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.watch() } }
     }
     eyes.letGo = { [weak self] in self?.panel.orderOut(nil); self?.panel.orderFrontRegardless() }
+    post.stopped = { [weak self] in self?.brain.halted ?? true }
     post.letGo = { [weak self] in self?.panel.orderOut(nil); self?.panel.orderFrontRegardless() }
-    Task { _ = try? await ear.prepare(); ear.people = Order.known + brain.repoNames + hands.spoken() + (await post.names()); brain.names = post.known }
+    Task { _ = try? await ear.prepare(); ear.people = await earNames(); brain.names = post.known }
     brain.looking = { [weak self] lang in self?.heard = lang == .english ? "Looking it up…" : "Ruk, dekh raha hoon…" }
-    brain.later = { [weak self] r in guard let self else { return }; turn += 1; let mine = turn; heard = ""; said = r.shown; yesNo = false; be(.speaking); show(keys: false); Task { if Self.mayTalk { await self.voice.say(r.spoken, r.lang) }; if self.turn == mine { self.mood = .waiting; self.leaveSoon(4) } } }
+    brain.later = { [weak self] r in Task { await self?.speakUp(r) } }
     brain.gitHubAllowed = UserDefaults.standard.object(forKey: "gitHub") as? Bool; brain.remember = { UserDefaults.standard.set($0, forKey: "gitHub") }
     Task { await brain.learnRepos() }
+    brain.busy = { [weak self] t in guard let self, mood == .working else { return }; said = ""; heard = t }
+    let d = UserDefaults.standard; brain.seen = Set(d.stringArray(forKey: "guardSeen") ?? []); brain.watching = d.bool(forKey: "guardOn"); brain.keepWatch = { d.set($0, forKey: "guardOn"); d.set(Array($1), forKey: "guardSeen") }
+    Task { while true { try? await Task.sleep(for: .seconds(900)); if brain.watching, mood == .waiting, Date().timeIntervalSince(d.object(forKey: "guardLast") as? Date ?? .distantPast) > 86400 { d.set(Date(), forKey: "guardLast"); await brain.patrol(lastLang) } } }
     if brain.gitHubAllowed == nil { Task { try? await Task.sleep(for: .seconds(2)); let r = brain.offerGitHub(nil, nil, .english); if turn == 0 { heard = ""; said = r.shown; yesNo = true; be(.asking); show(keys: false) } } } // once, the first time he runs
     watch()
     if !Shortcut.register() { said = "Another app already uses Option+Space, so use the menu bar icon to call me."; show() }
@@ -78,6 +82,12 @@ import SwiftUI
       }
     }
   }
+  /// Something he says on his own. Never over a question: your "okay" would answer that.
+  private func speakUp(_ r: Reply) async {
+    while mood != .waiting && mood != .speaking { try? await Task.sleep(for: .seconds(1)) }
+    turn += 1; let mine = turn; heard = ""; said = r.shown; yesNo = false; be(.speaking); show(keys: false)
+    if Self.mayTalk { await voice.say(r.spoken, r.lang) }; if turn == mine { mood = .waiting; leaveSoon(4) }
+  }
   private func tell(_ p: Plan) async {
     while mood != .waiting && mood != .speaking && !Task.isCancelled { try? await Task.sleep(for: .seconds(1)) } // not into the middle of something
     let lang = language(of: p.title), mine = turn, late = Date().timeIntervalSince(p.date!) > 300
@@ -99,6 +109,8 @@ import SwiftUI
     return busy == 0
   }
 
+  /// Forty people first, then sites, repositories and apps, then everyone else.
+  private func earNames() async -> [String] { let p = await post.names(); return p.prefix(40) + Order.known + brain.repoNames + hands.spoken() + p.dropFirst(40) }
   private func be(_ m: Mood) { mood = m; since = Date() }
   /// keys: whether it takes the keyboard. A reminder must not: you may be typing somewhere else.
   private func show(keys: Bool = true) {
@@ -111,15 +123,16 @@ import SwiftUI
   /// The shortcut: call him; press again to finish talking, or to interrupt him and talk.
   @objc func call() {
     if mood == .listening || opening { return ear.stop() }
-    opening = true; brain.halted = true
+    let asking = mood == .asking // what he asked stays in sight while you answer
+    opening = true; brain.interrupt(); ear.calm = brain.wantsWords
     turn += 1; let mine = turn
-    stay(); yesNo = false; voice.stop(); show(); heard = ""; said = ""; be(.working)
+    stay(); voice.stop(); show(); heard = ""; if !asking { said = ""; yesNo = false }; be(.working)
     Task { await talker.warm(); await talker.getReady(lastLang) }; Task { try? await ear.hear.load() }; voice.warm() // all of it while you speak
     Task {
       do {
-        let text = try await ear.listen(open: { self.opening = false; if self.turn == mine { self.be(.listening) } else { self.ear.stop() } }, level: { self.level = $0 }, heard: { if self.turn == mine { self.heard = $0 } }, complete: { Order.readAll($0) != nil || HubAsk.read($0, self.brain.repoNames) != nil || Brain.isYes($0) || Brain.isNo($0) }, early: { t in if self.turn == mine, Brain.quick(t) == nil, HubAsk.read(t, self.brain.repoNames) == nil { Task { _ = await self.talker.grasp(Letter.clean(t)) } } })
+        let text = try await ear.listen(open: { self.opening = false; if self.turn == mine { self.be(.listening) } else { self.ear.stop() } }, level: { self.level = $0 }, heard: { if self.turn == mine { self.heard = $0 } }, complete: { Order.readAll($0) != nil || HubAsk.read($0, self.brain.repoNames) != nil || GuardAsk.read($0, []) != nil || Brain.isNo($0) }, early: { t in if self.turn == mine, Brain.quick(t) == nil, HubAsk.read(t, self.brain.repoNames) == nil { Task { _ = await self.talker.grasp(Letter.clean(t)) } } })
         opening = false; guard turn == mine else { return }
-        if text.isEmpty { typed.isEmpty ? dismiss() : be(.waiting) } else { await respond(text, aloud: true) }
+        if text.isEmpty { typed.isEmpty ? asking ? be(.asking) : dismiss() : be(.waiting) } else { await respond(text, aloud: true) }
       } catch {
         opening = false; guard turn == mine else { return }
         be(.waiting); said = (error as? Ear.Trouble) == .noMicrophone ? "I can't use the microphone. Allow Jarvis in System Settings, Privacy & Security, Microphone." : "I couldn't start listening. You can still type to me."
@@ -140,17 +153,17 @@ import SwiftUI
     leaving = Task { try? await Task.sleep(for: .seconds(5 + extra + Double(said.count) / 22)); if !Task.isCancelled, mood == .waiting { dismiss() } }
   }
   func stay() { leaving?.cancel() }
-  func dismiss() { brain.halted = true; stay(); turn += 1; ear.stop(); voice.stop(); be(.waiting); panel.orderOut(nil) }
+  func dismiss() { brain.interrupt(closing: true); stay(); turn += 1; ear.stop(); voice.stop(); be(.waiting); panel.orderOut(nil) }
 
   private func respond(_ text: String, aloud: Bool) async {
-    let mine = turn; heard = text; yesNo = false; seed += 1; be(.working)
+    let mine = turn; heard = text; said = ""; yesNo = false; seed += 1; be(.working)
     let reply = await brain.answer(text); lastLang = reply.lang
     watch() // the first reminder also gives permission to look at them
     guard turn == mine else { return }
     heard = text; said = reply.shown; yesNo = reply.yesNo; be(reply.asking ? .asking : .speaking)
     if aloud { await voice.say(reply.spoken, reply.lang) } else if !reply.asking { try? await Task.sleep(for: .seconds(1.3)) }
     if turn == mine, !reply.asking { mood = .waiting; leaveSoon() }
-    if turn == mine { await brain.reflect(on: text); ear.people = Order.known + brain.repoNames + hands.spoken() + (await post.names()); brain.names = post.known } // for next time, never while you are about to speak
+    if turn == mine { await brain.reflect(on: text); ear.people = await earNames(); brain.names = post.known } // for next time, never while you are about to speak
   }
 }
 
@@ -174,6 +187,7 @@ MainActor.assumeIsolated {
   if CommandLine.arguments.dropFirst().first == "--where" { Task { await Check.whereTo(); exit(0) }; dispatchMain() }
   if CommandLine.arguments.dropFirst().first == "--smart" { Task { await Check.smart(); exit(0) }; dispatchMain() }
   if CommandLine.arguments.dropFirst().first == "--live" { Task { await Check.live(Array(CommandLine.arguments.dropFirst(2))); exit(0) }; dispatchMain() }
+  if CommandLine.arguments.dropFirst().first == "--dice" { Task { await Check.dice(UInt64(CommandLine.arguments[2])!); exit(0) }; dispatchMain() }
   if CommandLine.arguments.dropFirst().first == "--flow" { Task { await Check.flow(); exit(0) }; dispatchMain() }
   if CommandLine.arguments.dropFirst().first == "--route" { Task { await Check.route(Int(CommandLine.arguments[2])!); exit(0) }; dispatchMain() }
   if CommandLine.arguments.dropFirst().first == "--chat" { Task { await Check.chat(Array(CommandLine.arguments.dropFirst(2))); exit(0) }; NSApplication.shared.setActivationPolicy(.accessory); NSApplication.shared.run() }

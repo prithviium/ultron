@@ -7,6 +7,7 @@ struct Thing: Sendable, Equatable { let id: Int, kind: String, label: String, va
 /// The app in front, as its own accessibility names describe it, never as pixels. The brain only sees this, so it can be tested without a screen.
 @MainActor protocol Eyes: AnyObject {
   func front() -> String
+  func page() -> String // the title of the window: WhatsApp can also be a page in Safari
   func things() async throws -> [Thing]
   func click(_ t: Thing) async throws
   func type(_ text: String, into: Thing?) async throws
@@ -18,6 +19,11 @@ struct Thing: Sendable, Equatable { let id: Int, kind: String, label: String, va
   var letGo: @MainActor () -> Void = {}
   private var seen: [Int: AXUIElement] = [:], last: [Thing] = []
   private var app: NSRunningApplication? { NSWorkspace.shared.frontmostApplication }
+  func page() -> String {
+    guard let app else { return "" }; let root = AXUIElementCreateApplication(app.processIdentifier); var w: CFTypeRef?, t: CFTypeRef?
+    guard AXUIElementCopyAttributeValue(root, "AXFocusedWindow" as CFString, &w) == .success, let w else { return "" }
+    AXUIElementCopyAttributeValue(w as! AXUIElement, "AXTitle" as CFString, &t); return t as? String ?? ""
+  }
   func front() -> String { app?.bundleURL?.deletingPathExtension().lastPathComponent ?? app?.localizedName ?? "" }
 
   private nonisolated static func attr(_ e: AXUIElement, _ a: String) -> AnyObject? { var v: CFTypeRef?; return AXUIElementCopyAttributeValue(e, a as CFString, &v) == .success ? v : nil }

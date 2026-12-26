@@ -26,4 +26,13 @@ if ! command -v gh >/dev/null && [ ! -x "$HOME_DIR/gh" ]; then
   echo "91e143fc21df77ec3130b7e68711f71075dd6aae330296f25fc8819a2f574fbe  $T/gh.zip" | shasum -a 256 -c -
   unzip -qo -j "$T/gh.zip" "*/bin/gh" -d "$HOME_DIR"; chmod +x "$HOME_DIR/gh"
 fi
+# Two free scanners for "is my code safe?": Gitleaks (MIT) for leaked keys, OSV-Scanner (Apache 2.0) for unsafe packages.
+if [ ! -x "$HOME_DIR/gitleaks" ]; then
+  get https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_darwin_arm64.tar.gz "$T/gitleaks.tgz"
+  echo "b40ab0ae55c505963e365f271a8d3846efbc170aa17f2607f13df610a9aeb6a5  $T/gitleaks.tgz" | shasum -a 256 -c -; tar xzf "$T/gitleaks.tgz" -C "$HOME_DIR" gitleaks
+fi
+if [ ! -x "$HOME_DIR/osv-scanner" ]; then
+  get https://github.com/google/osv-scanner/releases/download/v2.8.1/osv-scanner_darwin_arm64 "$T/osv-scanner"
+  echo "93c32a5854767fe0d99a5065ee082d9d9f62a20499b3dae2d0d7d21e62d84fe5  $T/osv-scanner" | shasum -a 256 -c -; mv "$T/osv-scanner" "$HOME_DIR/osv-scanner"; chmod +x "$HOME_DIR/osv-scanner"
+fi
 echo "Ready. Now: ./build.sh run"

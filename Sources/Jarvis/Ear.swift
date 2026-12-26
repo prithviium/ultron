@@ -6,6 +6,9 @@ import Speech
   static let locale = Locale(identifier: "mul-IN")
   var people: [String] = [] // the names you are likely to say: contacts, apps, sites
   let hear = Hear() // the better ear, when its model is there; Apple's shows the words while you speak and is the spare
+  var calm = false // you are dictating a message: people stop to think
+  /// How long a silence means you are done. After "search for" or "and" something is still to come.
+  private func patience(_ t: String, whole: Bool, _ usual: Double) -> Double { calm || t.contains(#/(?i)\b(?:for|of|the|and|an?|my|with|ki|aur)\W*$/#) ? 1.6 : whole ? 0.5 : usual }
   static let names = ["Jarvis", "WhatsApp", "YouTube", "Spotify", "GitHub", "gym", "meeting"]
   private let engine = AVAudioEngine()
   private var analyzer: SpeechAnalyzer?
@@ -36,7 +39,7 @@ import Speech
     self.feed = feed
     let mic = recording == nil ? engine.inputNode : nil, from = recording?.processingFormat ?? mic!.outputFormat(forBus: 0)
     guard from.sampleRate > 0, let convert = AVAudioConverter(from: from, to: format) else { throw Trouble.noMicrophone }
-    let quiet = Quiet(), asked = Date(), tape = Tape(from: from), names = Array((Self.names + people).prefix(70)); var first = true
+    let quiet = Quiet(), asked = Date(), tape = Tape(from: from), names = Array((Self.names + people).prefix(70)); var first = true; if calm { quiet.patience = 1.6 }
     let take: @Sendable (AVAudioPCMBuffer) -> Void = { buffer in
       let loud = Self.loudness(buffer)
       quiet.hear(loud); tape.add(buffer)
@@ -75,7 +78,7 @@ import Speech
         try? await Task.sleep(for: .milliseconds(40))
         if better, let last = quiet.lastWord, Date().timeIntervalSince(last) > 0.28, draft?.upTo != last {
           let job = write(); draft = (last, job)
-          Task { let t = await job.value; if !t.isEmpty, quiet.lastWord == last { heard(t); quiet.patience = complete(t) ? 0.5 : 0.9; early(t) } }
+          Task { let t = await job.value; if !t.isEmpty, quiet.lastWord == last { heard(t); quiet.patience = self?.patience(t, whole: complete(t), 0.9) ?? 0.9; early(t) } }
         }
         if quiet.finished { self?.stop(); return }
       }
@@ -88,7 +91,7 @@ import Speech
         let text = String(r.text.characters)
         if r.isFinal { sure += text; maybe = "" } else { maybe = text }
         if better, let last = quiet.lastWord, draft?.upTo == last { continue } // the better ear has spoken
-        heard((sure + maybe).trimmingCharacters(in: .whitespaces)); quiet.patience = complete(sure + maybe) ? 0.5 : better ? 0.9 : 1.1
+        heard((sure + maybe).trimmingCharacters(in: .whitespaces)); quiet.patience = self.patience(sure + maybe, whole: complete(sure + maybe), better ? 0.9 : 1.1)
       }
       return Mend.words((sure + maybe).trimmingCharacters(in: .whitespacesAndNewlines), names: names + people)
     }

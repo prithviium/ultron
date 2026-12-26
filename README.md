@@ -13,6 +13,7 @@ Press **Option+Space**, talk, and he answers in a small square in the corner. Th
 - **Opens and closes**: "YouTube kholo", "find my resume pdf", "close Safari"
 - **Changes settings**: volume, brightness, dark mode, Wi-Fi, Bluetooth, music, lock, sleep, restart
 - **Works inside apps you allow**: "click New Note", "type buy milk", "press command S", "Notes mein naya note bana aur likh doodh lana hai"
+- **Guards your code**: "is my code safe", "check payday for security", "is my Mac secure", then "explain the second one", "how do I fix it", "open it". "Ultron mode on" looks once a day and speaks up only about something new
 - **Watches your GitHub**: "what happened on my GitHub", "latest issue", "check the jarvis repo", "any pull requests on noah", "how much did I use GitHub today", then "open it"
 - **Looks things up** and tells you: weather, news, "who was the ruler of France in 1800". "Search running shoes on Amazon" searches there. Say the browser ("open GitHub in Safari", "search it in the browser") and he opens it there instead
 
@@ -20,7 +21,7 @@ He always asks before sending a message, restarting or shutting down, and before
 
 ## What leaves your Mac
 
-Only what you ask him to look up: a city (Open-Meteo), a news topic (Google News), a question (Google News and Wikipedia, or Google News and Tavily if you add a key) or a song (YouTube). If you let him look at your GitHub, he asks GitHub for it through its own tool, `gh`. Messages go through your own WhatsApp or Messages app. Notes and what he remembers about you are plain files, `~/Jarvis/Notes.md` and `~/Jarvis/Memory.md`, that you can read, change or delete; reminders and events go into Apple's own apps.
+Only what you ask him to look up: a city (Open-Meteo), a news topic (Google News), a question (Google News and Wikipedia, or Google News and Tavily if you add a key) or a song (YouTube). If you let him look at your GitHub, he asks GitHub for it through its own tool, `gh`. For the security check, package names and versions go to [osv.dev](https://osv.dev); your code does not. Messages go through your own WhatsApp or Messages app. Notes and what he remembers about you are plain files, `~/Jarvis/Notes.md` and `~/Jarvis/Memory.md`, that you can read, change or delete; reminders and events go into Apple's own apps.
 
 ## Set up
 
@@ -42,6 +43,7 @@ macOS asks for each permission the first time it is needed. WhatsApp, and any ap
 
 - Inside apps he finds things by their names, so an app that gives its buttons no names is closed to him. He plans a few simple steps, not long jobs.
 - He can't read iMessages.
+- The security check looks for leaked keys ([Gitleaks](https://github.com/gitleaks/gitleaks)), packages with known holes ([OSV-Scanner](https://github.com/google/osv-scanner)) and a few Mac settings. It only looks, changes nothing, covers projects with your own commits, and "no known problems" does not mean perfectly safe.
 - He only sees the ten or so latest WhatsApp chats when reading, and never opens them, so nobody gets blue ticks.
 - Web answers come from headlines and an encyclopedia. Check anything important.
 

@@ -29,6 +29,14 @@ func guess(_ said: String, from people: [Person]) -> Person? {
   }
   return best?.0
 }
+/// Only the whole name or the first name, letter for letter: "hi" is a message, not Himanshu, and Ajit is not Amit.
+func exactly(_ said: String, _ people: [Person]) -> Pick {
+  func plain(_ t: some StringProtocol) -> String { t.split(separator: " ").map { Respect.plain($0) }.joined() }
+  if case .one(let own) = pick(said, from: people), own.name.hasSuffix("(You)"), Letter.toSelf(said) { return .one(own) }
+  var w = said.split(separator: " ").map(String.init), hits: [Person] = []
+  while !w.isEmpty { let q = plain(w.joined(separator: " ")); hits = people.filter { plain($0.name) == q || $0.name.split(separator: " ").first.map { plain($0) } == q }; if hits.isEmpty, w.count > 1, Respect.isTitle(w.last!) { w.removeLast() } else { break } }
+  return hits.isEmpty ? .none : pick(w.joined(separator: " "), from: hits)
+}
 /// Which person was meant? An exact name wins. "Rahul" also finds "Rahul Sharma", and a misheard "Raahul" the closest name, but two
 /// candidates are always asked about, never guessed.
 enum Pick: Equatable { case one(Person), many([String]), none }
@@ -69,12 +77,22 @@ struct Letter: Equatable {
   }
   /// Words that stand for a message still to come, never the message itself.
   static func isEmptyTalk(_ t: String) -> Bool { t.range(of: "(?i)^(?:it|this|that|them|something|kuch|yeh|ye|woh|one|for me|please|now|right now|yaar|bhai|okay|a|an|the|ek|my|(?:a|an|the|my|ek|this|that)?\\s*(?:whats ?app )?(?:message|msg|text|whats ?app|reply|note))$", options: .regularExpression) != nil }
+  /// "send a WhatsApp message to Kavita": a new message, so never a yes to the one that waits.
+  static func isRequest(_ t: String) -> Bool {
+    t.replacing(#/(?i)\b(?:on|via|through|in|using) (?:whats ?app|messages)\b|\bwhats ?app (?:pe|par|mein|se)\b/#, with: "").contains(#/(?i)\b(?:send|write|drop|reply|bhej\w*)\b.*\b(?:message|msg|whats ?app|text|sms)\b|\b(?:message|msg|whats ?app) (?:bhej|kar|send|likh)\w*|^\W*(?:please )?(?:message|msg|text|whats ?app)\b/#)
+  }
+  /// Your own chat only when you say so. "WhatsApp me message bhejo" is Hindi for "on WhatsApp".
+  static func toSelf(_ t: String) -> Bool {
+    (t.contains(#/(?i)\b(?:bhej|kar|likh|bol)\w*|\bko\b/#) ? t.replacing(#/(?i)\bwhats ?app me\b/#, with: "") : t).contains(#/(?i)\b(?:me|myself|self|khud|apne|mere|my (?:own|notes|chat|number)|mujhe(?!.*\b(?:karna|bhejna|likhna)\b))\b/#)
+  }
+  /// What a model points at may still begin with a bit of the asking: "on WhatsApp, that hi" -> "hi".
+  static func tidy(_ w: String) -> String? { let t = w.replacing(#/(?i)^(?:on|via|in) whats ?app\b[,.: ]*(?:(?:that|saying|ki)\b[,: ]*)?|^(?:that|ki)[,:] /#, with: ""); return t.isEmpty || isEmptyTalk(t) ? nil : t }
   static let pronoun = #/(?i)^(?:him|her|them|usko|use|unko|unhe|us|isko)$/#
 
   static func read(_ said: String) -> Letter? {
     var s = clean(said)
-    let messages = s.lowercased().contains(#/\b(i ?message|sms|text message|messages app)\b/#)
-    for p in ["(?:on|via|through|in|using) (?:whats ?app|i ?message|messages|the messages app|sms)", "(?:whats ?app|i ?message|sms|messages) (?:pe|par|mein|se|karke)"] { s = s.replacingOccurrences(of: "(?i)(?<=\\s|^)\(p)(?=\\s|$)", with: " ", options: .regularExpression) }
+    let messages = !s.contains(#/(?i)\b(?:on|via|through) whats ?app\b/#) && s.contains(#/(?i)\b(?:on|via|through|in|using) (?:the )?(?:i ?message|messages|sms)\b|\b(?:i ?message|sms|messages) (?:pe|par|mein|se|karke)\b|^(?:i ?message|sms)\b|^(?:send|write|drop|shoot|bhej\w*)\b.*\b(?:i ?message|sms|text message)\b/#) // not "tell Rahul I got your sms"
+    for p in ["(?:on|via|through|in|using) (?:whats ?app|i ?message|messages|the messages app|sms)", "(?:whats ?app|i ?message|sms|messages) (?:pe|par|mein|se|karke)", "whats ?app me(?= (?:ek |koi )?(?:message|msg|bhej|likh))"] { s = s.replacingOccurrences(of: "(?i)(?<=\\s|^)\(p)[,.]?(?=\\s|$)", with: " ", options: .regularExpression) }
     s = clean(s).replacingOccurrences(of: "^(?i)(usko|unko|isko) (?!ko )", with: "$1 ko ", options: .regularExpression)
     func groups(_ p: String) -> [String]? {
       guard let m = try! NSRegularExpression(pattern: "(?i)^\(p)$").firstMatch(in: s, range: NSRange(s.startIndex..., in: s)) else { return nil }
@@ -100,7 +118,7 @@ struct Letter: Equatable {
   }
   /// What is left of an answer to "what should I write?": "tell her that I'm late" -> "I'm late".
   static func words(_ said: String) -> String {
-    clean(said, message: true).replacingOccurrences(of: "^(?i)(?:(?:okay|ok|so|just|please|haan)[, ]+)?(?:(?:tell|ask) (?:him|her|them)|(?:usko|unko|use) (?:bolo|bol do|bata do|batao|likho|kaho)|say|write|likho|likh do|bolo|bol do|(?:the |my )?message (?:is|hai)|that)(?: (?:that|ki))?[,:]? (?=\\S)", with: "", options: .regularExpression)
+    clean(said, message: true).replacing(#/(?i)^just,\s+/#, with: "").replacingOccurrences(of: "^(?i)(?:(?:okay|ok|so|just|please|haan)[, ]+)?(?:(?:tell|ask|send) (?:him|her|them)|(?:usko|unko|use) (?:bolo|bol do|bata do|batao|likho|kaho)|say|write|likho|likh do|bolo|bol do|(?:the |my )?message (?:is|hai)|that)(?: (?:that|ki))?[,:]? (?=\\S)", with: "", options: .regularExpression)
   }
   /// Splits "Rahul Sharma that I'm late" with the help of the people there are: the longest name that fits wins.
   func split(_ people: [Person]) -> (who: String, text: String?) {
@@ -128,7 +146,7 @@ struct Latest: Sendable, Equatable {
   init(who: String, text: String, time: String, mine: Bool, unread: Int) { self.who = who; self.text = text; self.time = time; self.mine = mine; self.unread = unread }
 }
 
-enum PostTrouble: Error { case noAccess, noApp, noContacts, notFound(String), draft(String), twins(String), wrongChat, notSent(String) }
+enum PostTrouble: Error { case noAccess, noApp, noContacts, notFound(String), draft(String), twins(String), wrongChat, notSent(String), stopped }
 
 /// Sends and looks at messages. The brain only sees this, so it can be tested without a real phone book or a real chat.
 @MainActor protocol Post: AnyObject {
@@ -141,6 +159,7 @@ enum PostTrouble: Error { case noAccess, noApp, noContacts, notFound(String), dr
 
 @MainActor final class MacPost: Post {
   private var book: (Date, [Person])?
+  var stopped: @MainActor () -> Bool = { false } // you called him again or closed him while he was sending
   var letGo: @MainActor () -> Void = {} // Jarvis's own window must give up the keyboard before he types into WhatsApp
   func people(whatsApp: Bool) async throws -> [Person] {
     if whatsApp, !WhatsApp.allowed() { throw PostTrouble.noAccess }
@@ -164,11 +183,14 @@ enum PostTrouble: Error { case noAccess, noApp, noContacts, notFound(String), dr
     let chats = await Task.detached { AXIsProcessTrusted() ? ((try? WhatsApp.rows()) ?? []).map(\.name) : [] }.value // half a second, so not where the key is waiting
     let book = CNContactStore.authorizationStatus(for: .contacts) == .authorized ? ((try? await people(whatsApp: false)) ?? []).map(\.name) : []
     known = (chats + book).map { Person(name: $0) }
-    return Array(Set((chats + book).flatMap { [$0] + $0.split(separator: " ").prefix(1).map(String.init) }.filter { $0.count > 2 && !$0.hasSuffix("(You)") })).sorted().prefix(150).map { $0 }
+    // The people you write to first: the ear has room for a few dozen names.
+    var seen = Set<String>(); let all = chats + book, first = all.compactMap { $0.split(separator: " ").first.map(String.init) }
+    return (all + first).filter { $0.count > 2 && !$0.hasSuffix("(You)") && seen.insert($0).inserted }.prefix(150).map { $0 }
   }
   func recent() async throws -> [Latest] { guard WhatsApp.allowed() else { throw PostTrouble.noAccess }; return try await WhatsApp.rowsNow().compactMap { Latest(name: $0.name, row: $0.value) } }
-  func whatsApp(_ text: String, to person: Person) async throws { letGo(); try await WhatsApp.send(text, to: person) }
+  func whatsApp(_ text: String, to person: Person) async throws { letGo(); try await WhatsApp.send(text, to: person, stopped: stopped) }
   func iMessage(_ text: String, to p: Person) async throws {
+    if let book, book.1.filter({ $0.name == p.name }).count > 1 { throw PostTrouble.twins(p.name) } // two contacts, one name
     guard let to = p.handles.first(where: { !$0.contains("@") }) ?? p.handles.first else { throw PostTrouble.notFound(p.name) }
     let script = "on run argv\ntell application \"Messages\"\ntry\nsend (item 1 of argv) to participant (item 2 of argv) of (first account whose service type = iMessage)\non error\nsend (item 1 of argv) to participant (item 2 of argv) of (first account whose service type = SMS)\nend try\nend tell\nend run"
     let run = Process(); run.executableURL = URL(fileURLWithPath: "/usr/bin/osascript"); run.arguments = ["-e", script, "--", text, to]; run.standardOutput = Pipe(); let err = Pipe(); run.standardError = err
