@@ -56,18 +56,18 @@ import ApplicationServices
   }
 
   /// Brings WhatsApp forward and opens exactly this chat, or throws.
-  @discardableResult static func goTo(_ person: Person, search: Bool = false) async throws -> Look {
+  @discardableResult static func goTo(_ person: Person) async throws -> Look {
     let name = person.name
     guard allowed() else { throw PostTrouble.noAccess }
     guard let url = running?.bundleURL ?? installed() else { throw PostTrouble.noApp }
     let how = NSWorkspace.OpenConfiguration(); how.activates = true
     _ = try await NSWorkspace.shared.openApplication(at: url, configuration: how)
     var now = try await wait(6) { inFront && !$0.title.isEmpty || !$0.rows.isEmpty && inFront }
-    if search || now.title != name || person.mark != nil {
+    if now.title != name || person.mark != nil {
       let mine = now.rows.filter { $0.name == name && (person.mark == nil || Latest(name: name, row: $0.value)?.time == person.mark) }
       if mine.count > 1 || (person.mark != nil && mine.isEmpty) { throw PostTrouble.twins(name) }
       let last = mine.first.flatMap { Latest(name: name, row: $0.value) }
-      if let r = mine.first, !search { AXUIElementPerformAction(r.el, "AXScrollToVisible" as CFString); try await pause(300); AXUIElementPerformAction(r.el, "AXPress" as CFString) }
+      if let r = mine.first { AXUIElementPerformAction(r.el, "AXScrollToVisible" as CFString); try await pause(300); AXUIElementPerformAction(r.el, "AXPress" as CFString) }
       else {
         try key(3, .maskCommand); try await pause(250); try key(0, .maskCommand); try await pause(100); try type(name) // Cmd+F, select all, the name
         guard let found = try? await wait(4, { $0.results.contains { $0.name == name } }), let r = found.results.first(where: { $0.name == name }) else { try? await closeSearch(); throw PostTrouble.notFound(name) }
@@ -85,9 +85,6 @@ import ApplicationServices
     }
     return now
   }
-
-  /// For tests: how the open chat's title differs from a name, without showing either.
-  static func why(_ name: String) -> String { let t = (try? look().title) ?? ""; return "title has \(t.count) letters, name \(name.count), starts with the name: \(t.hasPrefix(name)), the name starts with it: \(!t.isEmpty && name.hasPrefix(t)), extra: \(t.hasPrefix(name) ? String(t.dropFirst(name.count).map { $0.isLetter ? "x" : $0.isNumber ? "0" : $0 }.prefix(40)) : "-")" }
 
   /// Only ever called after your yes. Every step is checked, and nothing is pressed unless the right chat holds exactly this text.
   static func send(_ message: String, to person: Person) async throws {

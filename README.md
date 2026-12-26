@@ -13,7 +13,7 @@ Press **Option+Space**, talk, and he answers in a small square in the corner. Th
 - **Opens and closes**: "YouTube kholo", "find my resume pdf", "close Safari"
 - **Changes settings**: volume, brightness, dark mode, Wi-Fi, Bluetooth, music, lock, sleep, restart
 - **Works inside apps you allow**: "click New Note", "type buy milk", "press command S", "Notes mein naya note bana aur likh doodh lana hai"
-- **Looks things up** and tells you: weather, news, "who was the ruler of France in 1800". Say the browser ("open GitHub in Safari", "search it in the browser") and he opens it there instead
+- **Looks things up** and tells you: weather, news, "who was the ruler of France in 1800". "Search running shoes on Amazon" searches there. Say the browser ("open GitHub in Safari", "search it in the browser") and he opens it there instead
 
 He always asks before sending a message, restarting or shutting down, and before a click that sends, deletes, pays, posts or allows something. He never types in password fields and stays out of password apps.
 
@@ -23,10 +23,10 @@ Only what you ask him to look up: a city (Open-Meteo), a news topic (Google News
 
 ## Set up
 
-You need an Apple silicon Mac with macOS 26 or later, Xcode, about 6 GB of free disk space and, ideally, 16 GB of memory. He uses about 4.3 GB of memory while chatting and gives it back after ten quiet minutes, or at once when the Mac runs short.
+You need an Apple silicon Mac with macOS 26 or later, Xcode, about 8 GB of free disk space and, ideally, 16 GB of memory. He uses about 6 GB of memory while you talk to him and gives it back after ten quiet minutes, or at once when the Mac runs short.
 
 ```bash
-./setup.sh         # downloads the voice (385 MB) and the chat model (5.2 GB)
+./setup.sh         # downloads the voice (385 MB), the listening model (1.6 GB) and the chat model (5.2 GB)
 ./certificate.sh   # optional: macOS then keeps your permissions when you rebuild
 ./build.sh run
 ```
@@ -54,7 +54,7 @@ $J --hard 3    # sentences the rules never saw, through the real model (and 0, 2
 
 ## Built with
 
-Apple's on-device speech recognition, [Gemma 4](https://huggingface.co/mlx-community/gemma-4-e4b-it-4bit) through [MLX Swift](https://github.com/ml-explore/mlx-swift-lm), and the [Supertonic 3](https://huggingface.co/Supertone/supertonic-3) voice through ONNX Runtime. The models are downloaded, not included, and come under their own licences.
+[Qwen3-ASR](https://huggingface.co/mlx-community/Qwen3-ASR-1.7B-4bit) for listening (following the reference code of [mlx-qwen3-asr](https://pypi.org/project/mlx-qwen3-asr/), Apache 2.0) with Apple's on-device speech recognition beside it, [Gemma 4](https://huggingface.co/mlx-community/gemma-4-e4b-it-4bit) through [MLX Swift](https://github.com/ml-explore/mlx-swift-lm), and the [Supertonic 3](https://huggingface.co/Supertone/supertonic-3) voice through ONNX Runtime. The models are downloaded, not included, and come under their own licences.
 
 ## License
 

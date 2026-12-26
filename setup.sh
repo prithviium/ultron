@@ -1,5 +1,5 @@
 #!/bin/bash
-# Fetches what build.sh and Jarvis need, all free: ONNX Runtime and MLX's shaders (vendor/), the voice (385 MB) and the chat model (5.2 GB).
+# Fetches what build.sh and Jarvis need, all free: ONNX Runtime and MLX's shaders (vendor/), the voice (385 MB), the listening model (1.6 GB) and the chat model (5.2 GB).
 set -e
 cd "$(dirname "$0")"
 HOME_DIR="$HOME/Library/Application Support/Jarvis" T=$(mktemp -d)
@@ -18,4 +18,6 @@ for f in duration_predictor.onnx text_encoder.onnx vector_estimator.onnx vocoder
 get "$V/voice_styles/M3.json" "$HOME_DIR/voice/M3.json"; get "$V/LICENSE" "$HOME_DIR/voice/LICENSE"
 M=https://huggingface.co/mlx-community/gemma-4-e4b-it-4bit/resolve/main
 for f in config.json generation_config.json processor_config.json tokenizer_config.json tokenizer.json chat_template.jinja model.safetensors.index.json model.safetensors; do get "$M/$f" "$HOME_DIR/model/$f"; done
+H=https://huggingface.co/mlx-community/Qwen3-ASR-1.7B-4bit/resolve/main
+for f in vocab.json merges.txt model.safetensors; do get "$H/$f" "$HOME_DIR/hearing/$f"; done
 echo "Ready. Now: ./build.sh run"

@@ -18,6 +18,8 @@ protocol Talker: Sendable {
   /// A question in any words, as plain English, and what to search for.
   func plan(_ question: String) async -> (question: String, search: String)
   func recollect(_ question: String, in lang: Lang) async throws -> String?
+  /// Something to work out, not to look up; nil when he comes to no answer.
+  func solve(_ question: String, past: [Turn], today: String, in lang: Lang) async throws -> String?
   /// The last sentence with "it" and "he" filled in from the talk before.
   func standalone(_ said: String, after past: [Turn]) async -> String
   func learn(from said: String, before: [Turn], today: String) async -> [String]
@@ -44,7 +46,7 @@ struct Reply: Sendable { var shown: String, spoken: String, lang: Lang, asking =
   let memory: Mind
   private var past: [Turn] { memory.fresh(now()) }
   /// A question he asked. The next thing you say answers it, or drops it.
-  private enum Open { case yes(() async throws -> (String, String)), time(String, Bool), title(Date, Bool), note, reminder, letter(Draft), send(Person, String, Bool), which([URL]), city(Bool), thing([Thing]) }
+  private enum Open { case yes(() async throws -> (String, String)), time(String, Bool), title(Date, Bool), note, reminder, letter(Draft), send(Person, String, Bool), which([URL]), city(Bool), thing([Thing]), topic }
   /// A message being put together over several turns. options: people he just offered.
   struct Draft { var person: Person?, text: String?, via = false, options: [Person] = [] }
   var names: [Person] = [] // the people he knows, kept from the last look
@@ -68,6 +70,7 @@ struct Reply: Sendable { var shown: String, spoken: String, lang: Lang, asking =
     if text.firstMatch(of: #/(?i)^(what|which|show|list|read|mere|kya)\b.*\b(reminders|plans|meetings|events)\b/#) != nil { return "agenda" }
     if text.firstMatch(of: #/(?i)^(?:please )?(?:forget (?!it$|it\.$|to\b)|(?:sab(?: kuch)? |yeh |woh )?(?:bhool|bhul) ja\w*(?: (?:ki|sab|jo|yeh|woh)\b.*)?$|(?:delete|clear|erase) your memory)/#) != nil { return "forget" }
     if text.firstMatch(of: #/(?i)\bwhat (?:do|all do) you (?:know|remember) about (?:me|my)\b|\bmere (?:baare|bare) mein\b.*\b(?:pata|yaad|jaant\w*)\b|\bwhat did (?:we|i) (?:talk|tell|say)\b|\b(?:humne|maine) (?:\w+ ){0,2}kya (?:bataya|bola|kaha|baat)\b|\bdo you remember\b|^(?:do|did|am|where do|what do|who do) i (?!need|have|look|really|even|sound|seem|go now)\w+ \w+|^what(?:'s| is) my (?!problem|fault)\w+|^(?:mera|meri|mere) (?:\w+ ){1,3}(?:kya|kaun|kab|kahan) (?:hai|hain|tha|thi)$|\byaad hai (?:na|kya)\b/#) != nil { return "recall" }
+    if text.firstMatch(of: #/(?i)^\W*(?:please |can you )?(?:search|search something|search for something|kuch search kar(?:o|na hai)?|search kar(?:o|na hai)?)(?: (?:for me|please|karo))?\W*$/#) != nil { return "ask what" }
     if Order.readAll(text) != nil { return "mac" }
     return nil
   }
@@ -119,6 +122,7 @@ struct Reply: Sendable { var shown: String, spoken: String, lang: Lang, asking =
       case .which(let urls):
         let count = Self.ordinal(text, urls.count)
         if let u = count.flatMap({ urls.indices.contains($0) ? urls[$0] : nil }) ?? urls.first(where: { if case .one(let p) = pick(text, from: urls.map { Person(name: $0.deletingPathExtension().lastPathComponent) }) { $0.deletingPathExtension().lastPathComponent == p.name } else { false } }) ?? (Self.isYes(text) && urls.count == 1 ? urls[0] : nil) { return try await show(u, lang) }
+      case .topic: return Self.quick(text) == "mac" ? try await act(Order.readAll(text)!, lang) : try await lookUp(Letter.clean(text), lang)
       case .thing(let some):
         if let n = Self.ordinal(text, some.count) { return try await click(some[n], lang) }
         if case .one(let t) = Steps.find(text, in: some) { return try await click(t, lang) }
@@ -148,7 +152,7 @@ struct Reply: Sendable { var shown: String, spoken: String, lang: Lang, asking =
       let said = Letter.clean(text), mine = text.contains(#/(?i)\b(?:i|i'm|my|mine|mera|meri|mere|main|mujhe|maine)\b/#)
       let leans = !before.isEmpty && (text.split(separator: " ").count <= 7 || text.contains(#/(?i)\b(it|its|he|she|his|her|him|they|them|their|that|this|there|same|again|uska|uski|uske|usne|usko|iska|iski|unka|unki|wahan|woh|wo|yeh|phir se|search|online)\b/#)) && (!mine || text.contains(#/(?i)\b(?:he|she|him|her|it|that|uska|uski|usne|usko|search)\b/#))
       // A plain question about the world needs no thinking over: straight to the search.
-      if Grasp.asksFact(said), !text.contains(#/\d/#), !leans || !text.contains(#/(?i)\b(?:it|its|he|she|his|her|him|they|them|their|that|this|there|same|uska|uski|uske|usne|usko|iska|iski|unka|unki|wahan|woh|wo|yeh)\b/#) && said.split(separator: " ").count > 4 { return try await lookUp(said, lang) }
+      if Grasp.asksFact(said), !text.contains(#/(?i)\d.*(?:%|percent|plus|minus|times|divided|into|[+*\/x])/#), !leans || !text.contains(#/(?i)\b(?:it|its|he|she|his|her|him|they|them|their|that|this|there|same|uska|uski|uske|usne|usko|iska|iski|unka|unki|wahan|woh|wo|yeh)\b/#) && said.split(separator: " ").count > 4 { return try await lookUp(said, lang) }
       whole = leans ? Letter.clean(await talker.standalone(Letter.clean(text, message: true), after: before)) : said // with its "and": "and Messi?"
       // "and Messi?" after a question about the world is that question again, about Messi.
       if wasLookUp, let last = before.last, let m = whole.wholeMatch(of: #/(?i)(?:what about|how about|and|aur) (.{2,40}?)\??/#) { whole = "\(last.meant ?? last.you) (the same question, but about \(m.1))"; meaning = whole; return try await lookUp(whole, lang) }
@@ -174,6 +178,9 @@ struct Reply: Sendable { var shown: String, spoken: String, lang: Lang, asking =
     if want == "chat", text.contains("?") || text.lowercased().contains(#/\b(kya|kitn[aei]|kab|kahan|kaun|kis|what|when|where|who|which|how much|how many)\b/#), !Notebook.matching(text, in: book.notes).isEmpty { want = "recall" }
     switch want {
     case "forget": return forget(text, lang)
+    case "ask what": return ask(.topic, say(lang, "Sure, search for what?", "ठीक है, क्या ढूँढूँ?", asking: true))
+    case "chat" where Grasp.needsThought(whole):
+      worthIt = true; if let t = try await talker.solve(whole, past: before, today: today + ", " + now().formatted(.dateTime.hour().minute().locale(Locale(identifier: "en_GB"))), in: lang) { return Reply(shown: roman(t), spoken: t, lang: lang) }; fallthrough
     case "chat": worthIt = true; let t = try await talker.reply(to: text, in: lang, past: before, facts: [], mind: mind(text)); return Reply(shown: roman(t), spoken: t, lang: lang)
     case "note":
       let what = strip(text, "note")
@@ -494,6 +501,11 @@ struct Reply: Sendable { var shown: String, spoken: String, lang: Lang, asking =
       let c = Calendar.current.dateComponents([.hour, .minute], from: now()), h = (c.hour! + 11) % 12 + 1, t = c.minute! == 0 ? "\(h)" : String(format: "%d:%02d", h, c.minute!)
       return say(lang, "It's \(t) \(c.hour! < 12 ? "am" : "pm").", "अभी \(t) बजे हैं।")
     case .date: let f = DateFormatter(); f.locale = Locale(identifier: "en_US_POSIX"); f.dateFormat = "EEEE, d MMMM"; let d = f.string(from: now()); return say(lang, "It's \(d).", "आज \(d) है।")
+    case .shop(let q, let site, let app):
+      var ok = CharacterSet.urlQueryAllowed; ok.remove(charactersIn: "&+=?#/"); let u = URL(string: Order.inside[site]! + (q.addingPercentEncoding(withAllowedCharacters: ok) ?? ""))!, apps = hands.apps(); var with: URL?
+      if let app, case .one(let p) = pick(Order.nicknames[app] ?? app, from: apps.keys.sorted().map { Person(name: $0) }) { with = apps[p.name] }
+      try await hands.open(u, with: with); let place = site == "images" ? "Google Images" : site.capitalized
+      return Reply(shown: lang == .english ? "\"\(q)\" on \(place)." : "\(place) pe \"\(q)\" khol diya.", spoken: lang == .english ? "Here you go." : "यह ले, खोल दिया।", lang: lang)
     case .browse(let what, let app):
       // No key and no reading here: the page itself, in the browser you named or your usual one.
       guard let q = what ?? past.last.map({ $0.meant ?? $0.you }) else { return say(lang, "What should I open there?", "वहाँ क्या खोलूँ?") }

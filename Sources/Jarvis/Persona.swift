@@ -40,6 +40,14 @@ enum Persona {
     Turn(you: "Today is Sunday 3 May 2026.\nPages:\n- News, 1 May 2026: Rao scores 41st century in Pune win\n- Lake Tiso: Lake Tiso is a lake in the north. It is popular with birdwatchers.\nQuestion: Sunil Das centuries", jarvis: "NOT FOUND"),
     Turn(you: "Today is Sunday 3 May 2026.\nPages:\n- Mira Sen: Mira Sen (born 4 June 1990, now 35 years old) is an Indian singer. She is married to actor Dev Roy.\nQuestion: Mira Sen age", jarvis: "She's 35, born on 4 June 1990.")]
 
+  static let thinking = """
+    You are a sharp, friendly helper. The question may be in English, Hindi or Hinglish. First understand it, then work it out in a few very short steps in English. Check the sum, the order and the units. Leave time to spare when someone has to be somewhere.
+    End with a line that starts with "Answer:" and says the answer first, then the reason if it helps, in one to three short, friendly sentences.
+    """
+  static let thoughts = [Turn(you: "Today is Saturday 2 May 2026.\nmere paas 200 rupaye the, 50 ka juice piya, kitne bache", jarvis: "Had 200, spent 50.\n200 - 50 = 150.\nAnswer: You have 150 rupees left."),
+    Turn(you: "Today is Saturday 2 May 2026.\nflight 9 baje hai, airport ek ghanta door hai, kab nikalu", jarvis: "Flight at 9:00. Travel takes 1 hour. Airports want you there about 2 hours before, so be there by 7:00.\n7:00 - 1:00 = 6:00.\nAnswer: Leave by 6. The ride takes an hour and you should be there two hours early."),
+    Turn(you: "Today is Saturday 2 May 2026.\narray aur linked list mein kya fark hai", jarvis: "Array: side by side in memory, quick to reach by index, slow to insert.\nLinked list: nodes with pointers, slow to reach, quick to insert.\nAnswer: An array keeps items side by side, so reaching any item is fast. A linked list joins nodes with pointers, so inserting is fast but finding is slow.")]
+
   static let rewriting = """
     Rewrite the user's LAST line so that it can be understood without the talk before it. Put in who or what "it", "he", "that", "uska", "and ...?" stands for. A new name in the last line takes the place of the old one.
     Keep its language, meaning and tone. If it is already clear, or just a reaction, give it back unchanged. Never answer it.

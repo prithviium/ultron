@@ -12,6 +12,7 @@ func roman(_ text: String) -> String {
   return out
 }
 
+enum Script { static func isHabit(_ w: String) -> Bool { Hindi.habit[w] != nil } }
 private enum Hindi {
   /// Everyday words people spell by habit, not by sound.
   static let habit: [String: String] = Dictionary(uniqueKeysWithValues: "दूँ doon,दूं doon,लूँ loon,करूँ karoon,खोलूँ kholoon,लिखूँ likhoon,मैं main,रहने rehne,रहना rehna,पहले pehle,कहना kehna,में mein,हूँ hoon,हूं hoon,है hai,हैं hain,हो ho,नहीं nahi,नही nahi,यह yeh,ये yeh,वह woh,वो woh,और aur,क्या kya,क्यों kyun,क्यूँ kyun,तो toh,भी bhi,ही hi,की ki,के ke,का ka,को ko,से se,पर par,पे pe,तू tu,तुम tum,तेरा tera,मेरा mera,यार yaar,भाई bhai,कैसा kaisa,कैसे kaise,कैसी kaisi,बता bata,आज aaj,कल kal,अरे arre,अच्छा accha,अच्छी acchi,ठीक theek,बहुत bahut,कुछ kuch,सब sab,चल chal,दिन din,हाँ haan,हां haan,ना na,मत mat,गया gaya,गई gayi,गयी gayi,रहा raha,रही rahi,रहे rahe,बढ़िया badhiya,ज़्यादा zyada,ज्यादा zyada,थोड़ा thoda,मज़ा maza,मज़े maze,ज़रूर zaroor,काम kaam,बात baat,बाद baad,यहाँ yahan,वहाँ wahan,कहाँ kahan,मुझे mujhe,तुझे tujhe,हुआ hua,हुई hui,लिए liye,वाला wala,वाली wali,दोस्त dost,नींद neend,सुबह subah,घर ghar,चाय chai,एक ek,दो do".split(separator: ",").map { let p = $0.split(separator: " "); return (String(p[0]), String(p[1])) })

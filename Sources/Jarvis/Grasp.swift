@@ -79,6 +79,13 @@ enum Grasp {
     let topical = low.contains(#/\b(?:match|price|rate|score|result|election|ipl|world cup|release|holiday)\b/#) && low.contains(#/\bkya\??$|\?$|^(?:is|are|was|did|does|has|will)\b/#) // "aaj India ka match hai kya"
     return n > 2 && n < 20 && (topical || low.contains(#/\b(?:who|when|where|which|how (?:many|much|old|tall|high|far|long|big)|what (?:is|was|are|were)|what's|kisne|kab|kahan|kaun|kitn[aei]|kis (?:saal|year|desh|state))\b/#)) && !low.contains(#/\b(?:i|i'm|my|me|mine|we|our|you|your|tu|tum|tera|tere|teri|tujhe|mera|mere|meri|mujhe|maine|main|hum|hamara|apna|apne|yaar|love|life|meaning|joke|should|think|feel|this|that|it)\b/#)
   }
+  /// Worth working out rather than chatting about: a sum, a puzzle, a time to leave, something to explain.
+  static func needsThought(_ t: String) -> Bool {
+    let low = t.lowercased(), n = low.split(separator: " ").count
+    let asks = low.contains(#/\?|\b(?:how|what|when|which|who|why|kitn[aei]|kab|kya|kaun|kyu|kyun|kyon|kaise|should|samjha\w*|explain|solve|calculate)\b/#)
+    let hard = low.contains(#/\d|\b(?:one|two|three|four|five|six|seven|eight|nine|ten|half|ek|do|teen|char|paanch|fark|difference|explain|samjha\w*|samajh|why does|why is|how does|how do|kyu hota|kyun hota|kaise kaam|complexity|formula|algorithm|array|stack|queue|linked list|tree|taller|heavier|older|faster|bigger|shortest|tallest|belong|next)\b/#)
+    return n > 4 && asks && hard
+  }
   /// "in Preview zoom in", "Calendar mein aaj pe jao": an app he has, and something to do in it.
   static func inApp(_ t: String, _ apps: [String]) -> Order? {
     let low = t.lowercased()

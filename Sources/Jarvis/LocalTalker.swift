@@ -10,10 +10,9 @@ import Tokenizers
 actor LocalTalker: Talker {
   static let folder = URL.applicationSupportDirectory.appending(path: "Jarvis/model")
   private var loading: Task<ModelContainer, Error>?
-  private var rest: Task<Void, Never>?
 
   /// Called the moment the shortcut is pressed, so loading overlaps with your talking.
-  func warm() { if loading == nil { loading = Task { try await loadModelContainer(from: Self.folder, using: #huggingFaceTokenizerLoader()) } }; stayAWhile() }
+  func warm() { Memory.cacheLimit = 200 << 20; if loading == nil { loading = Task { try await loadModelContainer(from: Self.folder, using: #huggingFaceTokenizerLoader()) } }; stayAWhile() }
   /// The slow first times, done while you are still speaking: understanding first, then small talk in the language you spoke last.
   func getReady(_ lang: Lang) async {
     guard let model = try? await model() else { return }
@@ -61,6 +60,11 @@ actor LocalTalker: Talker {
 
   /// One line that says what was meant: "message | Rahul | main late hoon", "volume_down", "talk". See Grasp.
   func grasp(_ said: String) async -> String {
+    if let last, last.said == said { return await last.job.value } // worked out already, in your last pause
+    let job = Task { await self.graspNow(said) }; last = (said, job); return await job.value
+  }
+  private var last: (said: String, job: Task<String, Never>)?
+  private func graspNow(_ said: String) async -> String {
     guard let model = try? await model() else { return "" }
     defer { stayAWhile() }
     return (try? await answer(model, "grasp", Grasp.rules, Grasp.examples.map { Turn(you: $0.0, jarvis: $0.1) }, [], said, GenerateParameters(maxTokens: 80, temperature: 0))) ?? ""
@@ -114,6 +118,15 @@ actor LocalTalker: Talker {
     guard !said.uppercased().contains("NOT FOUND"), !said.contains(#/(?i)\b(?:do|does|did|is|are) ?(?:not|n['’]t) (?:\w+ )?(?:specif|mention|say|state|contain|given|provide|name)|no information|not specified|the pages? |the team that\b/#), grounded(said, in: page + question + today), Web.fits(said, question) else { return nil }
     return lang == .english ? said : try await inHindi(said)
   }
+  /// Sums, puzzles, plans and "explain ...": worked out step by step in English, where he thinks best, then told in your language.
+  func solve(_ question: String, past: [Turn], today: String, in lang: Lang) async throws -> String? {
+    let model = try await model(); defer { stayAWhile() }
+    let before = past.suffix(2).map { "(earlier: \($0.meant ?? $0.you) -> \($0.jarvis.prefix(120)))\n" }.joined()
+    let all = try await answer(model, "solve", Persona.thinking, Persona.thoughts, [], "\(before)\(question.contains(#/(?i)\b(?:today is|aaj)\b.*\d/#) ? "" : "Today is \(today).\n")\(question)", GenerateParameters(maxTokens: 260, temperature: 0))
+    guard let said = all.components(separatedBy: "Answer:").dropFirst().last?.trimmingCharacters(in: .whitespacesAndNewlines), !said.isEmpty else { return nil }
+    let plain = said.replacing(#/\$|\\(?=log|cdot|times|sqrt)|\\[()\[\]]/#, with: "").replacingOccurrences(of: "**", with: "") // no maths signs or stars: he is speaking
+    return lang == .english ? plain : try await inHindi(plain)
+  }
   /// What he believes without having read it; nil when he is not sure himself.
   func recollect(_ question: String, in lang: Lang) async throws -> String? {
     let model = try await model(); defer { stayAWhile() }
@@ -144,7 +157,7 @@ actor LocalTalker: Talker {
     // A chat goes on from what you two really said; every other job is one question and one answer, after the hello.
     let s = chat ? await ready[kind]!.fork(history: lines(examples + past)) : await ready[kind]!.fork(); s.generateParameters = how
     // His own notes are in [brackets] and stay his; talk of "the article" is not how a friend answers.
-    return try await s.respond(to: text).replacing(#/\[[^\]]*\]?/#, with: "").replacingOccurrences(of: "(?i)(?<=[.!?])\\s+[^.!?]*\\b(?:this information|the article|the pages?|the information provided)\\b[^.!?]*[.!?]", with: "", options: .regularExpression).replacing(#/(?i)^as of the information provided, /#, with: "").trimmingCharacters(in: .whitespacesAndNewlines)
+    return try await s.respond(to: text).replacing(#/\[[^\]]{4,}\]?/#, with: "").replacingOccurrences(of: "(?i)(?<=[.!?])\\s+[^.!?]*\\b(?:this information|the article|the pages?|the information provided)\\b[^.!?]*[.!?]", with: "", options: .regularExpression).replacing(#/(?i)^as of the information provided, /#, with: "").trimmingCharacters(in: .whitespacesAndNewlines)
   }
 
   /// From disk when these very rules were read before (the file is named after them), which takes a blink instead of seconds.
@@ -161,13 +174,15 @@ actor LocalTalker: Talker {
     return s
   }
 
-  /// Ten quiet minutes, or at once when the Mac runs short of memory.
-  private func stayAWhile() {
-    if pressure == nil {
-      let p = DispatchSource.makeMemoryPressureSource(eventMask: [.warning, .critical]); p.setEventHandler { [weak self] in Task { await self?.leave() } }; p.resume(); pressure = p
-    }
-    rest?.cancel(); rest = Task { try? await Task.sleep(for: .seconds(600)); if !Task.isCancelled { leave() } }
-  }
-  private var pressure: DispatchSourceMemoryPressure?
+  private lazy var idle = Idle { [weak self] in await self?.leave() }
+  private func stayAWhile() { idle.again() }
   private func leave() { loading = nil; ready = [:]; Memory.clearCache() }
+}
+
+/// A model stays for ten quiet minutes, and goes at once when the Mac runs short of memory.
+final class Idle: @unchecked Sendable {
+  private let leave: @Sendable () async -> Void, lock = NSLock(), pressure = DispatchSource.makeMemoryPressureSource(eventMask: [.warning, .critical])
+  private var rest: Task<Void, Never>?
+  init(_ leave: @escaping @Sendable () async -> Void) { self.leave = leave; pressure.setEventHandler { Task { await leave() } }; pressure.resume() }
+  func again() { lock.withLock { rest?.cancel(); rest = Task { [leave] in try? await Task.sleep(for: .seconds(600)); if !Task.isCancelled { await leave() } } } }
 }

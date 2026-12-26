@@ -36,6 +36,8 @@ struct Cannot: Error { let en: String, hi: String }
     if FileManager.default.fileExists(atPath: "/Applications/Safari.app") { out["Safari"] = URL(fileURLWithPath: "/Applications/Safari.app") } // hidden from the list on new systems
     return out
   }
+  /// Names to listen for: "Chrome", not "Google Chrome", or every "Microsoft" would turn into "Microsoft Teams".
+  func spoken() -> [String] { apps().keys.map { $0.replacing(#/^(?:Google|Microsoft|Adobe|Apple) | (?:Browser|Desktop|\d+)$/#, with: "") }.filter { $0.count > 3 && $0.split(separator: " ").count < 3 }.sorted() }
   private var visible: [NSRunningApplication] { NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular } }
   private func name(_ a: NSRunningApplication) -> String { a.bundleURL?.deletingPathExtension().lastPathComponent ?? a.localizedName ?? "" }
   func running() -> [String] { visible.map(name) }
