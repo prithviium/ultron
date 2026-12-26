@@ -36,6 +36,7 @@ import COrt
     rest = Task { try? await Task.sleep(for: .seconds(120)); if !Task.isCancelled { await mouth.unload() } }
   }
 
+  func warm() { rest?.cancel(); Task { await mouth.warm() } }
   func stop() { speaking?.cancel(); speaking = nil; player.stop(); engine.stop() }
 
   static func sentences(_ t: String) -> [String] {
@@ -59,6 +60,7 @@ actor Mouth {
   private var kit: Kit?
   init(folder: URL) { self.folder = folder }
   func unload() { kit = nil }
+  func warm() { _ = try? load() }
 
   private func load() throws -> Kit {
     if let kit { return kit }

@@ -10,6 +10,8 @@ struct Cannot: Error { let en: String, hi: String }
   func apps() -> [String: URL]
   func running() -> [String]
   func open(_ url: URL) async throws
+  /// A page in the browser you named; nil = your usual one.
+  func open(_ url: URL, with app: URL?) async throws
   /// false when it is still open a moment later, probably asking to save something.
   func quit(_ name: String) async -> Bool
   /// Does a switch or a level; gives back the new level or the percentage asked for.
@@ -42,6 +44,10 @@ struct Cannot: Error { let en: String, hi: String }
     guard url.pathExtension == "app" else { if !NSWorkspace.shared.open(url) { throw Cannot(en: "The Mac wouldn't open that.", hi: "Mac ने वो खोला नहीं।") }; return }
     let how = NSWorkspace.OpenConfiguration(); how.activates = true
     _ = try await NSWorkspace.shared.openApplication(at: Self.copy(url), configuration: how)
+  }
+  func open(_ url: URL, with app: URL?) async throws {
+    guard let app else { return try await open(url) }
+    let how = NSWorkspace.OpenConfiguration(); how.activates = true; _ = try await NSWorkspace.shared.open([url], withApplicationAt: app, configuration: how)
   }
   /// The same app can be installed twice (WhatsApp and WhatsApp 2): take the one that is running, else the one used last.
   static func copy(_ url: URL) -> URL {

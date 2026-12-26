@@ -12,9 +12,10 @@ Press **Option+Space**, talk, and he answers in a small square in the corner. Th
 - **Messages** (WhatsApp, or iMessage when you say so): "Rahul ko bolo main late hoon", "koi naya message aaya?"
 - **Opens and closes**: "YouTube kholo", "find my resume pdf", "close Safari"
 - **Changes settings**: volume, brightness, dark mode, Wi-Fi, Bluetooth, music, lock, sleep, restart
-- **Looks things up**: weather, news, "who is the prime minister of Japan"
+- **Works inside apps you allow**: "click New Note", "type buy milk", "press command S", "Notes mein naya note bana aur likh doodh lana hai"
+- **Looks things up** and tells you: weather, news, "who was the ruler of France in 1800". Say the browser ("open GitHub in Safari", "search it in the browser") and he opens it there instead
 
-He always asks before sending a message, deleting something, restarting or shutting down.
+He always asks before sending a message, restarting or shutting down, and before a click that sends, deletes, pays, posts or allows something. He never types in password fields and stays out of password apps.
 
 ## What leaves your Mac
 
@@ -22,7 +23,7 @@ Only what you ask him to look up: a city (Open-Meteo), a news topic (Google News
 
 ## Set up
 
-You need an Apple silicon Mac with macOS 26 or later, Apple Intelligence turned on, Xcode, about 6 GB of free disk space and, ideally, 16 GB of memory. He uses about 4.3 GB of memory while chatting and gives it back after three quiet minutes.
+You need an Apple silicon Mac with macOS 26 or later, Xcode, about 6 GB of free disk space and, ideally, 16 GB of memory. He uses about 4.3 GB of memory while chatting and gives it back after ten quiet minutes, or at once when the Mac runs short.
 
 ```bash
 ./setup.sh         # downloads the voice (385 MB) and the chat model (5.2 GB)
@@ -32,11 +33,12 @@ You need an Apple silicon Mac with macOS 26 or later, Apple Intelligence turned 
 
 For better answers to questions about the world you can add a free [Tavily](https://app.tavily.com) key (1,000 searches a month, no card) with `./searchkey.sh`. Without it he reads Wikipedia and Google News.
 
-macOS asks for each permission the first time it is needed. WhatsApp needs Accessibility: under "Choose Apps", picking only WhatsApp is enough.
+macOS asks for each permission the first time it is needed. WhatsApp, and any app he should click or type in, needs Accessibility: under "Choose Apps", pick only the apps you want him in.
 
 ## Limits
 
-- He can't click or type inside other apps, and he can't read iMessages.
+- Inside apps he finds things by their names, so an app that gives its buttons no names is closed to him. He plans a few simple steps, not long jobs.
+- He can't read iMessages.
 - He only sees the ten or so latest WhatsApp chats when reading, and never opens them, so nobody gets blue ticks.
 - Web answers come from headlines and an encyclopedia. Check anything important.
 
@@ -52,7 +54,7 @@ $J --hard 3    # sentences the rules never saw, through the real model (and 0, 2
 
 ## Built with
 
-Apple's on-device speech recognition and language model, [Gemma 4](https://huggingface.co/mlx-community/gemma-4-e4b-it-4bit) through [MLX Swift](https://github.com/ml-explore/mlx-swift-lm), and the [Supertonic 3](https://huggingface.co/Supertone/supertonic-3) voice through ONNX Runtime. The models are downloaded, not included, and come under their own licences.
+Apple's on-device speech recognition, [Gemma 4](https://huggingface.co/mlx-community/gemma-4-e4b-it-4bit) through [MLX Swift](https://github.com/ml-explore/mlx-swift-lm), and the [Supertonic 3](https://huggingface.co/Supertone/supertonic-3) voice through ONNX Runtime. The models are downloaded, not included, and come under their own licences.
 
 ## License
 

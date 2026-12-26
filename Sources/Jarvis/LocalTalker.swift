@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import MLX
 import MLXHuggingFace
@@ -5,7 +6,7 @@ import MLXLLM
 import MLXLMCommon
 import Tokenizers
 
-/// The friend: an open model on this Mac. It loads when you call Jarvis and leaves memory after three quiet minutes.
+/// The friend: an open model on this Mac. It loads when you call Jarvis and leaves memory after ten quiet minutes, sooner when memory runs short.
 actor LocalTalker: Talker {
   static let folder = URL.applicationSupportDirectory.appending(path: "Jarvis/model")
   private var loading: Task<ModelContainer, Error>?
@@ -13,6 +14,12 @@ actor LocalTalker: Talker {
 
   /// Called the moment the shortcut is pressed, so loading overlaps with your talking.
   func warm() { if loading == nil { loading = Task { try await loadModelContainer(from: Self.folder, using: #huggingFaceTokenizerLoader()) } }; stayAWhile() }
+  /// The slow first times, done while you are still speaking: understanding first, then small talk in the language you spoke last.
+  func getReady(_ lang: Lang) async {
+    guard let model = try? await model() else { return }
+    if ready["grasp"] == nil { _ = await grasp("hello") }
+    if ready[lang.rawValue] == nil { ready[lang.rawValue] = try? await prepared(model, lang.rawValue, Persona.rules(lang), Persona.examples(lang).flatMap { [.user($0.you), .assistant($0.jarvis)] }, keep: false) }
+  }
 
   private func model() async throws -> ModelContainer {
     warm()
@@ -59,6 +66,20 @@ actor LocalTalker: Talker {
     return (try? await answer(model, "grasp", Grasp.rules, Grasp.examples.map { Turn(you: $0.0, jarvis: $0.1) }, [], said, GenerateParameters(maxTokens: 80, temperature: 0))) ?? ""
   }
 
+  /// The moves towards a goal inside an app, one a line, for Steps.plan. Made without looking: the screen only confuses a small model.
+  func moves(_ goal: String, app: String) async -> String {
+    guard let model = try? await model() else { return "" }
+    defer { stayAWhile() }
+    return (try? await answer(model, "steps", Steps.rules, Steps.examples, [], "\(app): \(goal)", GenerateParameters(maxTokens: 120, temperature: 0))) ?? ""
+  }
+  /// Which of these is meant by a name that none of them has; nil when none is.
+  func choose(_ what: String, of names: [String]) async -> Int? {
+    guard let model = try? await model() else { return nil }
+    defer { stayAWhile() }
+    let out = (try? await answer(model, "choose", "The user looks for something in an app. Write the number of the one entry that does that, or 0 if none clearly does.", [Turn(you: "Looking for: New Note\n1 Back\n2 Compose\n3 Search", jarvis: "2"), Turn(you: "Looking for: Print\n1 Back\n2 Bold\n3 Search", jarvis: "0"), Turn(you: "Looking for: Search\n1 Home\n2 Find…\n3 Library", jarvis: "2")], [], "Looking for: \(what)\n" + names.enumerated().map { "\($0.offset + 1) \($0.element)" }.joined(separator: "\n"), GenerateParameters(maxTokens: 6, temperature: 0))) ?? ""
+    return Int(out.prefix(while: \.isNumber)).flatMap { (1...max(1, names.count)).contains($0) ? $0 - 1 : nil }
+  }
+
   private func ask(_ model: ModelContainer, _ text: String, _ lang: Lang, _ past: [Turn]) async throws -> String {
     try await answer(model, lang.rawValue, Persona.rules(lang), Persona.examples(lang), past, text, GenerateParameters(maxTokens: 120, temperature: 0.6, topP: 0.9))
   }
@@ -88,6 +109,8 @@ actor LocalTalker: Talker {
     let model = try await model(); defer { stayAWhile() }
     let page = pages.map { "- " + $0 }.joined(separator: "\n")
     let said = try await answer(model, "tell", Persona.reading, Persona.readings, [], "Today is \(today).\nPages:\n\(page)\nQuestion: \(question)", GenerateParameters(maxTokens: 110, temperature: 0))
+    let ok = !said.uppercased().contains("NOT FOUND"), real = grounded(said, in: page + question + today), fit = Web.fits(said, question)
+    if !ok || !real || !fit { print("not used (\(ok ? "" : "not found ")\(real ? "" : "made up ")\(fit ? "" : "off the question")): \(said)") }
     guard !said.uppercased().contains("NOT FOUND"), !said.contains(#/(?i)\b(?:do|does|did|is|are) ?(?:not|n['’]t) (?:\w+ )?(?:specif|mention|say|state|contain|given|provide|name)|no information|not specified|the pages? |the team that\b/#), grounded(said, in: page + question + today), Web.fits(said, question) else { return nil }
     return lang == .english ? said : try await inHindi(said)
   }
@@ -116,18 +139,35 @@ actor LocalTalker: Talker {
   private var ready: [String: ChatSession] = [:]
   private func answer(_ model: ModelContainer, _ kind: String, _ rules: String, _ examples: [Turn], _ past: [Turn], _ text: String, _ how: GenerateParameters) async throws -> String {
     func lines(_ t: [Turn]) -> [Chat.Message] { t.flatMap { [Chat.Message.user($0.you), .assistant($0.jarvis)] } }
-    if ready[kind] == nil {
-      let s = ChatSession(model, instructions: rules, history: lines(examples), generateParameters: GenerateParameters(maxTokens: 30, temperature: 0), additionalContext: ["enable_thinking": false])
-      _ = try await s.respond(to: "hello"); ready[kind] = s
-    }
-    // Understanding just goes on from the copy (after the hello), the quickest way; a chat goes on from what you two really said.
-    let s = kind == "grasp" ? await ready[kind]!.fork() : await ready[kind]!.fork(history: lines(examples + past)); s.generateParameters = how
+    let chat = kind == Lang.english.rawValue || kind == Lang.hinglish.rawValue
+    if ready[kind] == nil { ready[kind] = try await prepared(model, kind, rules, lines(examples), keep: !chat) }
+    // A chat goes on from what you two really said; every other job is one question and one answer, after the hello.
+    let s = chat ? await ready[kind]!.fork(history: lines(examples + past)) : await ready[kind]!.fork(); s.generateParameters = how
     // His own notes are in [brackets] and stay his; talk of "the article" is not how a friend answers.
     return try await s.respond(to: text).replacing(#/\[[^\]]*\]?/#, with: "").replacingOccurrences(of: "(?i)(?<=[.!?])\\s+[^.!?]*\\b(?:this information|the article|the pages?|the information provided)\\b[^.!?]*[.!?]", with: "", options: .regularExpression).replacing(#/(?i)^as of the information provided, /#, with: "").trimmingCharacters(in: .whitespacesAndNewlines)
   }
 
-  private func stayAWhile() {
-    rest?.cancel()
-    rest = Task { try? await Task.sleep(for: .seconds(180)); if !Task.isCancelled { loading = nil; ready = [:]; Memory.clearCache() } }
+  /// From disk when these very rules were read before (the file is named after them), which takes a blink instead of seconds.
+  private func prepared(_ model: ModelContainer, _ kind: String, _ rules: String, _ history: [Chat.Message], keep: Bool) async throws -> ChatSession {
+    let how = GenerateParameters(maxTokens: 12, temperature: 0), extra: [String: any Sendable] = ["enable_thinking": false], dir = URL.cachesDirectory.appending(path: "Jarvis")
+    let mark = SHA256.hash(data: Data((rules + history.map(\.content).joined(separator: "\u{1}")).utf8)).prefix(8).map { String(format: "%02x", $0) }.joined(), file = dir.appending(path: "\(kind)-\(mark).safetensors")
+    if keep, let old = try? loadPromptCacheSnapshot(url: file) { return ChatSession(model, promptCache: old, generateParameters: how, additionalContext: extra) }
+    let s = ChatSession(model, instructions: rules, history: history, generateParameters: how, additionalContext: extra); _ = try await s.respond(to: "hello")
+    if keep {
+      try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+      for f in (try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)) ?? [] where f.lastPathComponent.hasPrefix(kind + "-") { try? FileManager.default.removeItem(at: f) } // older rules
+      try? await s.saveCache(to: file)
+    }
+    return s
   }
+
+  /// Ten quiet minutes, or at once when the Mac runs short of memory.
+  private func stayAWhile() {
+    if pressure == nil {
+      let p = DispatchSource.makeMemoryPressureSource(eventMask: [.warning, .critical]); p.setEventHandler { [weak self] in Task { await self?.leave() } }; p.resume(); pressure = p
+    }
+    rest?.cancel(); rest = Task { try? await Task.sleep(for: .seconds(600)); if !Task.isCancelled { leave() } }
+  }
+  private var pressure: DispatchSourceMemoryPressure?
+  private func leave() { loading = nil; ready = [:]; Memory.clearCache() }
 }

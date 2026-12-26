@@ -44,7 +44,7 @@ enum Grasp {
     return best.isEmpty ? nil : best
   }
 
-  enum Meaning: Equatable { case message(who: String, words: String?), order(Order), lookUp, sum(String), talk, unclear }
+  enum Meaning: Equatable { case message(who: String, words: String?), order(Order), lookUp, sum(String), job(String), talk, unclear }
   /// With the day in it, or "the last IPL" means nothing.
   static var rules: String { """
     You turn what the user says to their Mac assistant into one line: action | name or thing | words. English, Hindi or Hinglish; the start may be cut off and words may be misheard.
@@ -54,8 +54,11 @@ enum Grasp {
     volume_up, volume_down, volume_set | number, mute, unmute, brightness_up, brightness_down, brightness_set | number
     dark_on, dark_off, wifi_on, wifi_off, bluetooth_on, bluetooth_off, pause, resume, next_song, previous_song
     screenshot, lock, sleep, restart, shutdown, battery, time, date, weather | city, news | topic
+    steps | app | what to do inside that app, with all the user's words, when it takes clicking or typing there (write a note in Notes, search in Finder, new tab)
     look_up | a short English web search that stands on its own: any question about facts of the world (people, sport, prices, records, dates, films, places, who, when, how many), and "search it", "check online"
     calculate | the sum, using only numbers and + - * / ( )
+    note: they ask to write something down or remember it.  remind: they want a reminder, or something put in the calendar.  agenda: they ask what reminders, meetings or plans they have.
+    change: a reminder or note is done, or should be deleted.  recall: they ask what they told you before, or a fact of their own life.  inbox: they ask for new messages, or what someone wrote to them.
     talk: everything else. Feelings, stories, opinions, advice, jokes, how things work, the user's own life, or something that already happened are talk.
     Copy names, things and words exactly, except in look_up. Never answer the user.
     Today is \(Date().formatted(.dateTime.day().month(.wide).year().locale(Locale(identifier: "en_GB")))). In look_up, turn "last", "this year", "next" into the year.
@@ -63,9 +66,10 @@ enum Grasp {
   static let examples: [(String, String)] = [
     ("Neha ko bol de main nikal gaya hoon", "message | Neha | main nikal gaya hoon"), ("neha message", "message | Neha |"), ("Tell Dad thanks for the money", "message | Dad | thanks for the money"), ("Neha ne mujhe kal message kiya", "talk"), ("mere liye ek message bhej, dawai leni hai", "message | myself | dawai leni hai"),
     ("I can barely hear this", "volume_up"), ("dim it a bit", "brightness_down"), ("Telegram khol", "open | Telegram"), ("Telegram hata", "close | Telegram"), ("Badshah ka kuch chala", "play_song | Badshah"), ("this song is boring, next", "next_song"), ("Pune mein thand hai kya", "weather | Pune"),
-    ("aaj bahut thak gaya", "talk"), ("why is the sky blue", "talk"), ("let my sister know dinner is ready", "message | sister | dinner is ready"), ("text Neha back sure, see you", "message | Neha | sure, see you"), ("kitna charge hai", "battery"),
+    ("aaj bahut thak gaya", "talk"), ("why is the sky blue", "talk"), ("let my sister know dinner is ready", "message | sister | dinner is ready"), ("text Neha back sure, see you", "message | Neha | sure, see you"), ("kitna charge hai", "battery"), ("Notes mein ek note bana, doodh lana hai", "steps | Notes | ek note bana, doodh lana hai"), ("open a new tab in Chrome and go to github.com", "steps | Chrome | open a new tab and go to github.com"),
     ("how tall is Virat", "look_up | Virat Kohli height"), ("petrol kitne ka hai aaj", "look_up | petrol price today India"), ("search online who won the 2011 world cup and tell me", "look_up | 2011 cricket world cup winner"), ("Taj Mahal kab bana tha", "look_up | Taj Mahal year built"),
-    ("what's 15 percent of 640", "calculate | 640*15/100"), ("wow nice", "talk"), ("volume thoda aur badha", "volume_up")]
+    ("what's 15 percent of 640", "calculate | 640*15/100"), ("kal subah 8 baje dawai yaad dilana", "remind"), ("aaj mera kya plan hai", "agenda"), ("mera passport number kya tha", "recall"), ("what did I say about Neha", "recall"), ("likh le ki gas wale ka number 40 hai", "note"), ("Neha ka koi message aaya", "inbox"), ("paani wala reminder ho gaya", "change"), ("Neha said she'd call me", "talk"),
+    ("tell me about the Ashoka pillar", "look_up | Ashoka pillar"), ("Mughal samrajya ke baare mein bata", "look_up | Mughal empire"), ("tell me about yourself", "talk"), ("wow nice", "talk"), ("volume thoda aur badha", "volume_up")]
   /// The new sentence with what was said just before it.
   static func inContext(_ said: String, _ past: [Turn]) -> String { past.suffix(2).map { "[user: \($0.you.prefix(160))] [you: \($0.jarvis.prefix(120))] " }.joined() + said }
 
@@ -74,6 +78,13 @@ enum Grasp {
     let low = t.lowercased(), n = low.split(separator: " ").count
     let topical = low.contains(#/\b(?:match|price|rate|score|result|election|ipl|world cup|release|holiday)\b/#) && low.contains(#/\bkya\??$|\?$|^(?:is|are|was|did|does|has|will)\b/#) // "aaj India ka match hai kya"
     return n > 2 && n < 20 && (topical || low.contains(#/\b(?:who|when|where|which|how (?:many|much|old|tall|high|far|long|big)|what (?:is|was|are|were)|what's|kisne|kab|kahan|kaun|kitn[aei]|kis (?:saal|year|desh|state))\b/#)) && !low.contains(#/\b(?:i|i'm|my|me|mine|we|our|you|your|tu|tum|tera|tere|teri|tujhe|mera|mere|meri|mujhe|maine|main|hum|hamara|apna|apne|yaar|love|life|meaning|joke|should|think|feel|this|that|it)\b/#)
+  }
+  /// "in Preview zoom in", "Calendar mein aaj pe jao": an app he has, and something to do in it.
+  static func inApp(_ t: String, _ apps: [String]) -> Order? {
+    let low = t.lowercased()
+    guard let app = apps.sorted(by: { $0.count > $1.count }).first(where: { low.hasPrefix("in \($0.lowercased()) ") || low.hasPrefix("\($0.lowercased()) mein ") || low.hasPrefix("\($0.lowercased()) me ") }) else { return nil }
+    let rest = low.replacing(#/^in /#, with: "").dropFirst(app.count).trimmingCharacters(in: .whitespaces).replacing(#/^(?:mein|me) /#, with: "")
+    return rest.isEmpty || low.contains(#/\b(?:problem|issue|kya hai|kyu|kyun|why)\b/#) ? nil : .steps(app: app, goal: t)
   }
   /// Reads the model's line. What is not a known action, or names something you did not say, is unclear and does nothing.
   static func read(_ line: String, of said: String) -> Meaning {
@@ -87,13 +98,17 @@ enum Grasp {
     switch act {
     case "talk": return asksFact(said) ? .lookUp : .talk
     case "look_up": return .lookUp
+    // "Rahul ne mujhe message kiya tha" tells, it does not ask.
+    case "inbox" where !said.contains(#/(?i)\?|\b(?:any|new|koi|naya|naye|kya|what|did|read|check|show|unread|padh\w*|dikha\w*|suna\w*|aaya|aayi|aaye)\b/#): return .talk
+    case "note", "remind", "agenda", "change", "recall", "inbox": return .job(act)
     case "calculate": return .sum(thing)
+    case "steps": return .order(.steps(app: real, goal: said))
     case "message": return .message(who: thing, words: f.count > 2 ? verbatim(f[2...].joined(separator: "|"), in: said) : nil)
     case "open": return on { .open($0) }
     case "close": return on { .quit($0) }
     case "find_file": return on { .find($0) }
     case "play_song": return on { .play($0) }
-    case "web_search": return said.lowercased().contains("google") ? on { .search($0, youTube: false) } : .lookUp // he reads and answers, unless you want the page
+    case "web_search": return .lookUp // he reads and answers, unless you want the page
     case "youtube_search": return on { .search($0, youTube: true) }
     case "volume_set": return level.map { .order(.volume(.to($0))) } ?? .unclear
     case "brightness_set": return level.map { .order(.brightness(.to($0))) } ?? .unclear

@@ -19,12 +19,14 @@ import SwiftUI
   @ObservationIgnored private var item: NSStatusItem!
   @ObservationIgnored private var turn = 0 // bumped by every new request, so an older one can no longer touch the window or speak
   @ObservationIgnored private let ear = Ear()
+  @ObservationIgnored private var lastLang = Lang.hinglish
   @ObservationIgnored private var opening = false // between the key and the microphone
   @ObservationIgnored private let voice = Voice()
   @ObservationIgnored private let talker = LocalTalker()
   @ObservationIgnored private let planner = MacPlanner()
   @ObservationIgnored private let post = MacPost()
-  @ObservationIgnored private lazy var brain = Brain(talker: talker, planner: planner, post: post, hands: MacHands(), memory: .real())
+  @ObservationIgnored private let eyes = MacEyes()
+  @ObservationIgnored private lazy var brain = Brain(talker: talker, planner: planner, post: post, hands: MacHands(), eyes: eyes, memory: .real())
   @ObservationIgnored private var placed = false
   @ObservationIgnored private var leaving: Task<Void, Never>?
   @ObservationIgnored private var watching: Task<Void, Never>?
@@ -46,9 +48,10 @@ import SwiftUI
     for (center, name) in [(NotificationCenter.default, Notification.Name.EKEventStoreChanged), (NSWorkspace.shared.notificationCenter, NSWorkspace.didWakeNotification)] {
       center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.watch() } }
     }
+    eyes.letGo = { [weak self] in self?.panel.orderOut(nil); self?.panel.orderFrontRegardless() }
     post.letGo = { [weak self] in self?.panel.orderOut(nil); self?.panel.orderFrontRegardless() }
     Task { _ = try? await ear.prepare(); ear.people = await post.names(); brain.names = post.known }
-    brain.looking = { [weak self] lang in self?.said = lang == .english ? "Looking it up…" : "Ruk, dekh raha hoon…" }
+    brain.looking = { [weak self] lang in self?.heard = lang == .english ? "Looking it up…" : "Ruk, dekh raha hoon…" }
     watch()
     if let i = CommandLine.arguments.firstIndex(of: "--ask"), i + 1 < CommandLine.arguments.count { show(); typed = CommandLine.arguments[i + 1]; sendTyped() } // for testing
     if !Shortcut.register() { said = "Another app already uses Option+Space, so use the menu bar icon to call me."; show() }
@@ -104,13 +107,13 @@ import SwiftUI
   /// The shortcut: call him; press again to finish talking, or to interrupt him and talk.
   @objc func call() {
     if mood == .listening || opening { return ear.stop() }
-    opening = true
+    opening = true; brain.halted = true
     turn += 1; let mine = turn
     stay(); yesNo = false; voice.stop(); show(); heard = ""; said = ""; be(.working)
-    Task { await talker.warm() } // it loads while you speak
+    Task { await talker.warm(); await talker.getReady(lastLang) }; voice.warm() // all of it while you speak
     Task {
       do {
-        let text = try await ear.listen(open: { self.opening = false; if self.turn == mine { self.be(.listening) } else { self.ear.stop() } }, level: { self.level = $0 }, heard: { if self.turn == mine { self.heard = $0 } })
+        let text = try await ear.listen(open: { self.opening = false; if self.turn == mine { self.be(.listening) } else { self.ear.stop() } }, level: { self.level = $0 }, heard: { if self.turn == mine { self.heard = $0 } }, complete: { Order.readAll($0) != nil || Brain.isYes($0) || Brain.isNo($0) })
         opening = false; guard turn == mine else { return }
         if text.isEmpty { typed.isEmpty ? dismiss() : be(.waiting) } else { await respond(text, aloud: true) }
       } catch {
@@ -133,14 +136,14 @@ import SwiftUI
     leaving = Task { try? await Task.sleep(for: .seconds(5 + extra + Double(said.count) / 22)); if !Task.isCancelled, mood == .waiting { dismiss() } }
   }
   func stay() { leaving?.cancel() }
-  func dismiss() { stay(); turn += 1; ear.stop(); voice.stop(); be(.waiting); panel.orderOut(nil) }
+  func dismiss() { brain.halted = true; stay(); turn += 1; ear.stop(); voice.stop(); be(.waiting); panel.orderOut(nil) }
 
   private func respond(_ text: String, aloud: Bool) async {
     let mine = turn; heard = text; yesNo = false; seed += 1; be(.working)
-    let reply = await brain.answer(text)
+    let reply = await brain.answer(text); lastLang = reply.lang
     watch() // the first reminder also gives permission to look at them
     guard turn == mine else { return }
-    said = reply.shown; yesNo = reply.yesNo; be(reply.asking ? .asking : .speaking)
+    heard = text; said = reply.shown; yesNo = reply.yesNo; be(reply.asking ? .asking : .speaking)
     if aloud { await voice.say(reply.spoken, reply.lang) } else if !reply.asking { try? await Task.sleep(for: .seconds(1.3)) }
     if turn == mine, !reply.asking { mood = .waiting; leaveSoon() }
     if turn == mine { await brain.reflect(on: text); ear.people = await post.names(); brain.names = post.known } // for next time, never while you are about to speak
@@ -169,9 +172,13 @@ MainActor.assumeIsolated {
   if CommandLine.arguments.dropFirst().first == "--open-chats" { Task { await Check.openChats(); exit(0) }; NSApplication.shared.setActivationPolicy(.accessory); NSApplication.shared.run() }
   if CommandLine.arguments.dropFirst().first == "--hard" { Task { await Check.hard(Int(CommandLine.arguments[2])!); exit(0) }; dispatchMain() }
   if CommandLine.arguments.dropFirst().first == "--follow" { Task { await Check.follow(); exit(0) }; dispatchMain() }
+  if CommandLine.arguments.dropFirst().first == "--look" { Task { await Check.look(CommandLine.arguments[2]); exit(0) }; NSApplication.shared.setActivationPolicy(.accessory); NSApplication.shared.run() }
+  if CommandLine.arguments.dropFirst().first == "--plans" { Task { await Check.plans(); exit(0) }; dispatchMain() }
+  if CommandLine.arguments.dropFirst().first == "--where" { Task { await Check.whereTo(); exit(0) }; dispatchMain() }
+  if CommandLine.arguments.dropFirst().first == "--time" { Task { await Check.time(); exit(0) }; dispatchMain() }
   if CommandLine.arguments.dropFirst().first == "--flow" { Task { await Check.flow(); exit(0) }; dispatchMain() }
   if CommandLine.arguments.dropFirst().first == "--route" { Task { await Check.route(Int(CommandLine.arguments[2])!); exit(0) }; dispatchMain() }
-  if CommandLine.arguments.dropFirst().first == "--chat" { Task { await Check.chat(Array(CommandLine.arguments.dropFirst(2))); exit(0) }; dispatchMain() }
+  if CommandLine.arguments.dropFirst().first == "--chat" { Task { await Check.chat(Array(CommandLine.arguments.dropFirst(2))); exit(0) }; NSApplication.shared.setActivationPolicy(.accessory); NSApplication.shared.run() }
   let app = NSApplication.shared, jarvis = Jarvis()
   app.delegate = jarvis
   app.setActivationPolicy(.accessory)

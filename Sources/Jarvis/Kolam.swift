@@ -3,7 +3,7 @@ import SwiftUI
 enum Mood: Equatable { case waiting, listening, working, asking, speaking }
 
 extension Color {
-  static let floor = Color(red: 0.32, green: 0.12, blue: 0.09), flour = Color(red: 0.99, green: 0.95, blue: 0.88), turmeric = Color(red: 0.95, green: 0.70, blue: 0.22)
+  static let ember = Color(red: 0.87, green: 0.36, blue: 0.05), floor = Color(red: 0.60, green: 0.05, blue: 0.09), flour = Color(red: 1, green: 0.97, blue: 0.91), turmeric = Color(red: 1, green: 0.83, blue: 0.42)
 }
 
 /// Jarvis's face: a grid of dots, and one unbroken line that is drawn as he works. It stays open while he waits for your yes, and
@@ -38,10 +38,10 @@ struct Kolam: View {
         let t = still ? 60 : clock.date.timeIntervalSince(since), gap = min(size.width / (Double(Weave.across) + 0.3), size.height / (Double(Weave.down) + 0.3))
         func place(_ x: Double, _ y: Double) -> CGPoint { CGPoint(x: size.width / 2 + (x - Double(Weave.across)) * gap / 2, y: size.height / 2 + (y - Double(Weave.down)) * gap / 2) }
         for y in 0..<Weave.down { for x in 0..<Weave.across {
-          let far = hypot(Double(2 * x + 1 - Weave.across), Double(2 * y + 1 - Weave.down)), sleepy = mood == .waiting && far > 2
-          let jump = mood == .listening && !still ? sin(t * 9 - far * 1.1) * level * gap * 0.35 : 0, d = gap * (sleepy ? 0.07 : 0.11)
+          let far = hypot(Double(2 * x + 1 - Weave.across), Double(2 * y + 1 - Weave.down))
+          let jump = mood == .listening && !still ? sin(t * 9 - far * 1.1) * level * gap * 0.35 : 0, d = gap * 0.11
           let at = place(Double(2 * x + 1), Double(2 * y + 1))
-          g.fill(Path(ellipseIn: CGRect(x: at.x - d, y: at.y + jump - d, width: d * 2, height: d * 2)), with: .color(.turmeric.opacity(sleepy ? 0.35 : 0.95)))
+          g.fill(Path(ellipseIn: CGRect(x: at.x - d, y: at.y + jump - d, width: d * 2, height: d * 2)), with: .color(.turmeric))
         } }
         let part = Self.part(mood, after: t)
         guard part > 0 else { return }

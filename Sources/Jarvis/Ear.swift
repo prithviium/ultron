@@ -25,7 +25,7 @@ import Speech
   }
 
   /// `open` is called when the microphone really hears you; `heard` gets the words so far; the result is everything said ("" when nothing was).
-  func listen(open: @escaping @MainActor () -> Void, level: @escaping @MainActor (Double) -> Void, heard: @escaping @MainActor (String) -> Void) async throws -> String {
+  func listen(open: @escaping @MainActor () -> Void, level: @escaping @MainActor (Double) -> Void, heard: @escaping @MainActor (String) -> Void, complete: @escaping @MainActor (String) -> Bool) async throws -> String {
     guard AVCaptureDevice.authorizationStatus(for: .audio) == .authorized ? true : await AVCaptureDevice.requestAccess(for: .audio) else { throw Trouble.noMicrophone }
     let format = try await prepare()
 
@@ -67,7 +67,7 @@ import Speech
     for try await r in words.results {
       let text = String(r.text.characters)
       if r.isFinal { sure += text; maybe = "" } else { maybe = text }
-      heard((sure + maybe).trimmingCharacters(in: .whitespaces))
+      heard((sure + maybe).trimmingCharacters(in: .whitespaces)); quiet.patience = complete(sure + maybe) ? 0.55 : 1.1
     }
     return (sure + maybe).trimmingCharacters(in: .whitespacesAndNewlines)
   }
@@ -92,11 +92,14 @@ import Speech
   }
 }
 
-/// Knows when you have finished: 1.3 s of quiet after talking, or 7 s without a word. "Quiet" is judged against your own voice.
+/// Knows when you have finished: 1.1 s of quiet after talking, half that after a complete order,, or 7 s without a word. "Quiet" is judged against your own voice.
 final class Quiet: @unchecked Sendable {
   private let lock = NSLock()
   private var began: Date, last: Date?, voice = 0.0, floor = 0.002, loudFor = 0
   private let now: () -> Date
+  /// How long a silence means you are done: short when what you said is already a whole order ("volume kam karo").
+  var patience: Double { get { lock.withLock { wait } } set { lock.withLock { wait = newValue } } }
+  private var wait = 1.1
   init(now: @escaping () -> Date = Date.init) { self.now = now; began = now() }
   func hear(_ level: Double) {
     lock.withLock {
@@ -106,6 +109,6 @@ final class Quiet: @unchecked Sendable {
     }
   }
   var finished: Bool {
-    lock.withLock { let t = now(); return last.map { t.timeIntervalSince($0) > 1.3 } ?? (t.timeIntervalSince(began) > 7) || t.timeIntervalSince(began) > 60 }
+    lock.withLock { let t = now(); return last.map { t.timeIntervalSince($0) > wait } ?? (t.timeIntervalSince(began) > 7) || t.timeIntervalSince(began) > 60 }
   }
 }

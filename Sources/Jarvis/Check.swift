@@ -46,7 +46,7 @@ import SwiftUI
     for (said, want) in [("open Spotify", .open("Spotify")), ("YouTube kholo", .open("YouTube")), ("please open the Notes app", .open("Notes")), ("Safari band karo", .quit("Safari")), ("quit Chrome", .quit("Chrome")), ("turn the volume up", .volume(.by(15))), ("awaaz kam karo", .volume(.by(-15))), ("volume 30 kar do", .volume(.to(30))), ("increase volume by 20", .volume(.by(20))), ("full volume", .volume(.to(100))), ("mute", .mute(true)), ("unmute karo", .mute(false)), ("awaaz band karo", .mute(true)),
       ("brightness badhao", .brightness(.by(15))), ("make the screen dimmer", .brightness(.by(-15))), ("turn on dark mode", .dark(true)), ("dark mode hata do", .dark(false)), ("light mode on karo", .dark(false)), ("bluetooth band karo", .bluetooth(false)), ("wifi on kar do", .wifi(true)), ("turn off the wi-fi", .wifi(false)), ("pause", .media(.pause)), ("gaana band karo", .media(.pause)), ("next song", .media(.next)), ("agla gaana chalao", .media(.next)), ("resume the music", .media(.play)),
       ("take a screenshot", .screenshot), ("screenshot lo", .screenshot), ("lock the screen", .lock), ("laptop lock karo", .lock), ("put the mac to sleep", .sleep), ("laptop band karo", .shutDown), ("shut down", .shutDown), ("restart karo", nil), ("restart my mac", .restart), ("battery kitni hai", .battery), ("kitne baje hain", .time), ("what's the time", .time), ("what's the date today", .date), ("aaj kya din hai", .date),
-      ("find my resume pdf", .find("resume pdf")), ("rent agreement file kahan hai", .find("rent agreement")), ("open my last download", .latest(screenshot: false)), ("last screenshot kholo", .latest(screenshot: true)), ("play Kesariya", .play("Kesariya")), ("Arijit ke gaane chala do", .play("Arijit ke gaane")), ("YouTube pe lofi beats chalao", .play("lofi beats")), ("search iPhone 18 on YouTube", .search("iPhone 18", youTube: true)), ("google best chai in Delhi", .search("best chai in Delhi", youTube: false)), ("play rock and roll", .play("rock and roll")),
+      ("find my resume pdf", .find("resume pdf")), ("rent agreement file kahan hai", .find("rent agreement")), ("open my last download", .latest(screenshot: false)), ("last screenshot kholo", .latest(screenshot: true)), ("play Kesariya", .play("Kesariya")), ("Arijit ke gaane chala do", .play("Arijit ke gaane")), ("YouTube pe lofi beats chalao", .play("lofi beats")), ("search iPhone 18 on YouTube", .search("iPhone 18", youTube: true)), ("google best chai in Delhi", .browse("best chai in Delhi", in: nil)), ("play rock and roll", .play("rock and roll")),
       ("weather in Delhi", .weather("Delhi", tomorrow: false)), ("what's the weather", .weather(nil, tomorrow: false)), ("what's the weather in New York tomorrow", .weather("New York", tomorrow: true)), ("Mumbai ka mausam kaisa hai", .weather("Mumbai", tomorrow: false)), ("kal barish hogi kya", .weather(nil, tomorrow: true)), ("aaj ka mausam", .weather(nil, tomorrow: false)), ("aaj ki news batao", .news(nil)), ("any news about ISRO", .news("ISRO")), ("cricket ki news sunao", .news("cricket")), ("what's the news today", .news(nil)),
       ("uski awaaz bahut tez hai", nil), ("I have good news", nil), ("main band sunta hoon", nil), ("how do I turn off bluetooth", nil), ("where is Rahul", nil), ("I'm going to sleep", nil), ("neend nahi aa rahi, kya karu", nil), ("ek joke suna na", nil), ("I closed the deal today", nil), ("office band ho gaya", nil), ("time bahut kharab chal raha hai", nil), ("open up to me", nil), ("what a day it is today", nil), ("I love this song", nil), ("mera mood off hai", nil), ("kal kitne baje meeting hai", nil), ("mausam bahut accha hai yaar aaj, mood ban gaya mera toh sach mein", nil)] as [(String, Order?)] {
       must(Order.read(said) == want, "\"\(said)\" -> \(Order.read(said).map { "\($0)" } ?? "nothing"), wanted \(want.map { "\($0)" } ?? "nothing")")
@@ -65,10 +65,20 @@ import SwiftUI
     let again = Mind(facts: dir, log: dir.appending(path: "talk.json")); must(again.turns.count == 1 && again.facts.map(Notebook.plain) == ["Kabir is User's brother", "User has an exam on 28 December 2026"], "remembering after a restart: \(again.facts)")
     must(again.fresh(noon.addingTimeInterval(60)).count == 1 && again.fresh(noon.addingTimeInterval(7200)).isEmpty && again.talks("what did I say about the exam", noon).count == 1, "which talk is fresh"); again.forget(again.facts.filter { $0.contains("Kabir") }); must(Mind(facts: dir).facts.count == 1, "forgetting one thing"); again.forgetAll(); must(Mind(facts: dir, log: dir.appending(path: "talk.json")).turns.isEmpty, "forgetting everything")
     for (said, kind) in [("forget what I said about the exam", "forget"), ("sab bhool ja", "forget"), ("forget everything", "forget"), ("what do you know about me", "recall"), ("do I like coffee", "recall"), ("what is my sister's name", "recall"), ("do I look fat", nil), ("mera mood kharab hai", nil), ("tujhe mere baare mein kya pata hai", "recall"), ("forget it", nil), ("I forgot my keys", nil)] as [(String, String?)] { must(Brain.quick(said) == kind, "\(said) -> \(Brain.quick(said) ?? "nil")") }
+    let all = PretendEyes.all
+    for (said, want) in [("send", "Send"), ("the send button", "Send"), ("bold", "Bold"), ("subject field", "Subject"), ("new message", "New Message"), ("inbox", "Inbox"), ("save", nil), ("password", nil), ("archive", nil), ("sned", nil)] as [(String, String?)] { let m = Steps.find(said, in: all); must({ if case .one(let t) = m { t.label == want } else { want == nil } }(), "finding \(said): \(m)") }
+    must(Steps.find("save", in: all) == .many(all.filter { $0.label.hasPrefix("Save") }), "two things to save with")
+    for l in ["Send", "Delete Note", "Place order", "Pay ₹500", "Post", "Don't Save", "Allow", "Log Out"] { must(Steps.isRisky(Thing(id: 1, kind: "button", label: l, value: "", menu: false), in: "X"), "not asked about: \(l)") }
+    for l in ["New Note", "Bold", "7", "All Clear", "Search", "Sender", "Back"] { must(!Steps.isRisky(Thing(id: 1, kind: "button", label: l, value: "", menu: false), in: "X"), "asked for nothing: \(l)") }
+    must(Steps.returnIsRisky(in: "WhatsApp") && Steps.returnIsRisky(in: "Terminal") && !Steps.returnIsRisky(in: "Notes") && Steps.isClosed("Passwords") && !Steps.isClosed("Notes"), "which apps need care")
+    must(Steps.plan("click | New Note\ntype | buy milk", goal: "new note: Buy Milk") == [.click("New Note"), .type("Buy Milk", into: nil)] && Steps.plan("type | give me money", goal: "write hello") == nil && Steps.plan("press | banana", goal: "x") == nil && Steps.plan("sure!", goal: "x") == nil && Steps.plan("press | command t\npress | enter", goal: "x")?.count == 2, "reading a plan")
+    must(Grasp.inApp("in Preview zoom in", ["Preview"]) == .steps(app: "Preview", goal: "in Preview zoom in") && Grasp.inApp("Calendar mein aaj pe jao", ["Calendar", "Notes"]) != nil && Grasp.inApp("in Delhi it is cold", ["Notes"]) == nil && Grasp.inApp("Notes mein problem hai yaar", ["Notes"]) == nil, "an app named in the sentence")
+    must(Keys.read("command shift S").map { $0.0 == 1 && $0.1 == [.maskCommand, .maskShift] } == true && Keys.read("enter")?.0 == 36 && Keys.read("a") == nil && Keys.read("banana") == nil, "keys")
+    for (said, want) in [("click on Send", .click("Send")), ("click the bold button", .click("the bold button")), ("New Note pe click karo", .click("New Note")), ("press enter", .press("enter")), ("enter dabao", .press("enter")), ("press command S", .press("command S")), ("press the play button", .click("play button")), ("type hello world", .type("hello world", into: nil)), ("type hello in the search field", .type("hello", into: "search")), ("scroll down", .scroll(down: true)), ("upar scroll karo", .scroll(down: false)), ("I type fast", nil), ("he pressed me hard", nil), ("this app just clicks for me", nil)] as [(String, Order?)] { must(Order.read(said) == want, "\"\(said)\" -> \(Order.read(said).map { "\($0)" } ?? "nothing")") }
     must(Web.sum("640*15/100") == "96" && Web.sum("(1200+350)/3") == "516.6667" && Web.sum("125000*2") == "2,50,000" && Web.sum("alert(1)") == nil && Web.sum("7") == nil, "sums")
     let long = "Intro about the player, long enough to count as a real paragraph here.\n" + String(repeating: "He was born in a small town and liked to swim in the sea with his friends.\n", count: 30) + "As of May he has scored 992 official career goals for club and country, a record.\n"
     must(Web.passages([("P", long)], for: "career goals total", keep: 2).contains { $0.contains("992") }, "finding the right part of a long page")
-    for said in ["search the web and tell me", "Search the web and tell me.", "google it", "search it online", "search for the score and tell me"] { must(Order.readAll(said) == nil, "a follow-up taken as a search: \(said)") }
+    for said in ["search the web and tell me", "Search the web and tell me.", "google it and tell me", "search it online", "search for the score and tell me", "search for best phones under 20000"] { must(Order.readAll(said) == nil, "a follow-up taken as a search: \(said)") }
     must(Order.readAll("open Notes and turn the volume down") == [.open("Notes"), .volume(.by(-15))] && Order.readAll("Safari kholo aur volume badhao")?.count == 2 && Order.readAll("play rock and roll")?.count == 1, "two orders in one")
 
     for (said, who, what) in [("I want to send a message to Rahul", "Rahul", nil), ("send Rahul a message", "Rahul", nil), ("send Rahul a message saying I'm late", "Rahul", "I'm late"), ("can you send a message to Rahul for me", "Rahul", nil), ("Send s- send it to Rahul.", "Rahul", nil), ("um, message Rahul please", "Rahul", nil), ("send me a message on WhatsApp", "me", nil), ("Send a message to myself on WhatsApp.", "myself", nil),
@@ -92,7 +102,7 @@ import SwiftUI
     quiet(q, 0.003, 6.5); must(!q.finished, "gave up too early"); quiet(q, 0.003, 1); must(q.finished, "waited too long for silence")
     q = Quiet { clock }
     quiet(q, 0.003, 2); quiet(q, 0.05, 2); quiet(q, 0.004, 0.8); must(!q.finished, "a pause for breath ended it")
-    quiet(q, 0.05, 1); quiet(q, 0.004, 1.5); must(q.finished, "did not notice the end")
+    quiet(q, 0.05, 1); q.patience = 0.55; quiet(q, 0.004, 0.7); must(q.finished, "did not notice the end")
 
     must(Kolam.part(.working, after: 999) < 0.9, "looked finished while still working")
     let kolams = (0..<60).map(Weave.line); must(kolams.allSatisfy { $0.count == 4 * Weave.across * Weave.down }, "a kolam in more than one line"); must(Set(kolams.map { "\($0)" }).count > 12, "the kolams look alike")
@@ -117,7 +127,7 @@ import SwiftUI
     setbuf(stdout, nil)
     // His memory here is a throwaway one. "NEXT DAY" restarts him a day later with only what he kept.
     let dir = FileManager.default.temporaryDirectory.appending(path: "jarvis-chat-\(getpid())"), talker = LocalTalker(); var days = 0.0; defer { try? FileManager.default.removeItem(at: dir) }
-    func wake() -> Brain { let d = days; return Brain(talker: talker, book: Notebook(dir.appending(path: "Notes.md")), planner: MacPlanner(), post: MacPost(), hands: MacHands(), memory: Mind(facts: dir, log: dir.appending(path: "talk.json")), now: { Date().addingTimeInterval(d * 86400) }) }
+    func wake() -> Brain { let d = days; return Brain(talker: talker, book: Notebook(dir.appending(path: "Notes.md")), planner: MacPlanner(), post: MacPost(), hands: MacHands(), eyes: MacEyes(), memory: Mind(facts: dir, log: dir.appending(path: "talk.json")), now: { Date().addingTimeInterval(d * 86400) }) }
     _ = await talker.grasp("hello"); var brain = wake()
     for l in lines where l != "--linger" {
       if l == "NEXT DAY" { days += 1; print("---- next day; he remembers: \(brain.memory.facts.map(Notebook.plain))"); brain = wake(); continue }
@@ -135,7 +145,7 @@ import SwiftUI
     func finish(_ id: String) async throws { all.removeAll { $0.id == id } }
     func delete(_ id: String) async throws { all.removeAll { $0.id == id } }
   }
-  struct Friend: Talker { func reply(to t: String, in l: Lang, past: [Turn], facts: [String], mind: String) async throws -> String { "(\(facts.joined(separator: " / ")))" }; func hindi(_ r: String) async -> String { r }; func question(_ q: String) async -> String { "Are you coming?" }; func standalone(_ s: String, after p: [Turn]) async -> String { s }; func plan(_ q: String) async -> (question: String, search: String) { (q, q) }; func recollect(_ q: String, in l: Lang) async throws -> String? { nil }; func learn(from s: String, before: [Turn], today: String) async -> [String] { s.contains("exam") ? ["User has an exam on 27 December 2026"] : [] }
+  struct Friend: Talker { func reply(to t: String, in l: Lang, past: [Turn], facts: [String], mind: String) async throws -> String { "(\(facts.joined(separator: " / ")))" }; func hindi(_ r: String) async -> String { r }; func question(_ q: String) async -> String { "Are you coming?" }; func standalone(_ s: String, after p: [Turn]) async -> String { s }; func plan(_ q: String) async -> (question: String, search: String) { (q, q) }; func moves(_ g: String, app: String) async -> String { g.contains("mail") ? "click | New Message\ntype | see you at five\nclick | Send\nclick | Bold" : "" }; func choose(_ w: String, of n: [String]) async -> Int? { w == "compose" ? n.firstIndex(of: "Bold") : nil }; func recollect(_ q: String, in l: Lang) async throws -> String? { nil }; func learn(from s: String, before: [Turn], today: String) async -> [String] { s.contains("exam") ? ["User has an exam on 27 December 2026"] : [] }
     var model: LocalTalker?; func tell(_ q: String, from p: [String], today: String, in l: Lang) async throws -> String? { p.first }; func grasp(_ s: String) async -> String { await model?.grasp(s) ?? "" } }
   final class Box: Post {
     var sent: [String] = [], stuck = false
@@ -143,6 +153,16 @@ import SwiftUI
     func recent() async throws -> [Latest] { [Latest(who: "Maa", text: "khana khaya?", time: "1:09 AM", mine: false, unread: 2), Latest(who: "Rahul Verma", text: "ok bro", time: "12:01 AM", mine: true, unread: 0)] }
     func whatsApp(_ t: String, to p: Person) async throws { if stuck { throw PostTrouble.draft(p.name) }; sent.append("wa|\(p.label)|\(t)") }
     func iMessage(_ t: String, to p: Person) async throws { sent.append("im|\(p.name)|\(t)") }
+  }
+  final class PretendEyes: Eyes {
+    var log: [String] = [], app = "Mail"
+    static let all = [("button", "Send", "", false), ("button", "Bold", "", false), ("field", "Subject", "", false), ("field", "Password", "", false), ("row", "Inbox", "", false), ("button", "Save as PDF", "", false), ("button", "Save as Text", "", false), ("menu entry", "New Message", "File", true), ("menu entry", "Bold", "Format", true)].enumerated().map { Thing(id: $0.offset + 1, kind: $0.element.0, label: $0.element.1, value: $0.element.2.isEmpty && $0.element.3 ? "File" : $0.element.2, menu: $0.element.3, secret: $0.element.1 == "Password") }
+    func front() -> String { app }
+    func things() async throws -> [Thing] { Self.all }
+    func click(_ t: Thing) async throws { log.append("click \(t.label)\(t.menu ? " menu" : "")") }
+    func type(_ s: String, into t: Thing?) async throws { log.append("type \(s)\(t.map { " in " + $0.label } ?? "")") }
+    func press(_ k: String) async throws { log.append("press \(k)") }
+    func scroll(down: Bool) async throws { log.append(down ? "down" : "up") }
   }
   final class Pretend: Hands {
     var log: [String] = [], files: [String: [String]] = ["resume": ["/x/Resume 2026.pdf", "/x/resume old.pdf"], "rent agreement": ["/x/Docs/Rent agreement.pdf"]]
@@ -153,7 +173,8 @@ import SwiftUI
     func turn(_ o: Order) async throws -> Int { log.append("\(o)"); return o == .battery ? -80 : 65 }
     func find(_ n: String) async throws -> [URL] { (files.first { n.lowercased().contains($0.key) }?.value ?? []).map { URL(fileURLWithPath: $0) } }
     func newest(screenshot: Bool) async -> URL? { URL(fileURLWithPath: screenshot ? "/x/Screenshot 1.png" : "/x/movie.zip") }
-    func search(_ q: String, fresh: Bool) async -> [String]? { nil }
+    var key = false; func search(_ q: String, fresh: Bool) async -> [String]? { if key { log.append("key \(q)") }; return key ? ["read: \(q)"] : nil }
+    func open(_ u: URL, with a: URL?) async throws { log.append("browser \(a.map { $0.deletingPathExtension().lastPathComponent + " " } ?? "")\(u.absoluteString)") }
     func fetch(_ u: URL) async throws -> Data {
       let t = u.absoluteString
       if t.contains("geocoding") { return Data(#"{"results":[{"name":"Delhi","latitude":28.6,"longitude":77.2}]}"#.utf8) }
@@ -171,7 +192,7 @@ import SwiftUI
     let hands = Pretend()
     let box = Box(), city = UserDefaults.standard.string(forKey: "city")
     let plans = Fake(), book = Notebook(FileManager.default.temporaryDirectory.appending(path: "jarvis-flow-\(getpid())/Notes.md")); defer { try? FileManager.default.removeItem(at: book.file.deletingLastPathComponent()) }
-    let now = Calendar.current.date(from: DateComponents(year: 2026, month: 12, day: 26, hour: 13, minute: 30))!, brain = Brain(talker: Friend(), book: book, planner: plans, post: box, hands: hands, now: { now })
+    let now = Calendar.current.date(from: DateComponents(year: 2026, month: 12, day: 26, hour: 13, minute: 30))!, brain = Brain(talker: Friend(), book: book, planner: plans, post: box, hands: hands, eyes: PretendEyes(), now: { now })
     for (say, hope) in [("yaad rakhna ki rent 18000 hai", "Likh liya: rent 18000 hai"), ("note down that my locker number is 214", "written down: my locker number is 214"), ("mera rent kitna hai?", "(rent 18000 hai / my locker number is 214"), ("what's my locker number", "(my locker number is 214 / rent 18000 hai"), ("likh lo ki doodh wale ko 500 dene hain", "Likh liya: doodh wale ko 500 dene hain"), ("doodh wala note delete karo", "doodh wale ko 500"), ("haan", "Hata diya"),
       ("remind me at 6 to call Maa", "I'll remind you today at 6 pm: call Maa"), ("gym yaad dilana", "Theek hai. kab?"), ("kal subah 7 baje", "kal subah 7 baje yaad dila dunga: gym"), ("remind me", "Remind you of what, and when?"), ("drink water in 10 minutes", "today at 1:40 pm: drink water"),
       ("add a meeting with Kabir tomorrow at 3 to my calendar", "In your calendar tomorrow at 3 pm: meeting with Kabir"), ("what are my plans tomorrow", "tomorrow at 7 am: gym\ntomorrow at 3 pm: meeting with Kabir"), ("gym wala reminder ho gaya", "tick kar diya: gym"),
@@ -183,6 +204,17 @@ import SwiftUI
       let r = await brain.answer(say); must(r.shown.lowercased().contains(hope.lowercased()), "\"\(say)\" -> \"\(r.shown)\", wanted \"\(hope)\"")
     }
     must(box.sent == ["wa|Rahul Verma|I'll be there by 9", "wa|Rohit Sen|kal milte hain", "im|Maa|I reached"], "sent: \(box.sent)")
+    for (said, want) in [("search it in the browser", Order.browse(nil, in: nil)), ("open it in browser", .browse(nil, in: nil)), ("open this in Chrome", .browse(nil, in: "chrome")), ("browser mein khol do", .browse(nil, in: nil)), ("isko browser pe search karo", .browse(nil, in: nil)), ("google it", .browse(nil, in: nil)), ("search for Napoleon on Google", .browse("Napoleon", in: nil)), ("open the browser and search for best laptops", .browse("best laptops", in: nil)), ("Safari mein Taj Mahal search karo", .browse("Taj Mahal", in: "safari")),
+      ("open github.com in Brave", .browse("github.com", in: "brave")), ("open GitHub on Safari", .browse("GitHub", in: "safari")), ("open YouTube in Chrome", .browse("YouTube", in: "chrome")), ("Safari pe GitHub kholo", .browse("GitHub", in: "safari")), ("GitHub Safari mein khol do", .browse("GitHub", in: "safari")), ("who ruled France in 1800", nil), ("search who ruled France", nil), ("google it and tell me", nil), ("open Chrome", nil), ("Safari band karo", nil)] as [(String, Order?)] { must(Order.browse(said) == want, "browser or not: \"\(said)\" -> \(Order.browse(said).map { "\($0)" } ?? "nothing")") }
+    // Inside an app: what is risky waits for a yes, secrets are never touched.
+    let screen = PretendEyes(), hand = Brain(talker: Friend(), book: book, planner: plans, post: box, hands: hands, eyes: screen, now: { now })
+    for (say, hope) in [("click bold", "Clicked Bold"), ("click send", "Click \"Send\" in Mail?"), ("no", "leaving it"), ("click on send", "Click \"Send\""), ("yes", "Done."), ("click save", "1. Save as PDF (button)\n2. Save as Text (button)"), ("second one", "Clicked Save as Text"), ("click archive", "don't see \"archive\""), ("click password", "don't see"), ("click compose", "Click \"Bold\" instead in Mail?"), ("no", "leaving it"), ("type hello in the subject field", "Typed it"), ("type 1234 in the password field", "don't see that field"), ("press enter", "Press enter in Mail?"), ("kaise ho", "()"), ("press tab", "Pressed it"), ("scroll down", "There.")] {
+      let r = await hand.answer(say); must(r.shown.contains(hope), "in an app: \"\(say)\" -> \"\(r.shown)\", wanted \"\(hope)\"")
+    }
+    let mark = screen.log.count, asked = try! await hand.act([.steps(app: nil, goal: "write a mail saying see you at five and send it")], .english), after = await hand.answer("yes")
+    must(asked.shown == "Click \"Send\" in Mail?" && Array(screen.log[mark...]) == ["click New Message menu", "type see you at five", "click Send", "click Bold"] && after.shown.contains("clicked Bold"), "a plan with a risky step: \(asked.shown) / \(screen.log) / \(after.shown)"); screen.log.removeLast(4)
+    _ = await hand.answer("click send"); screen.app = "Notes"; let moved = await hand.answer("yes"); must(moved.shown.contains("another app"), "clicked in the wrong app: \(moved.shown)"); screen.app = "Passwords"; let shut = await hand.answer("click bold"); must(shut.shown.contains("stay out"), "went into Passwords: \(shut.shown)")
+    must(screen.log == ["click Bold", "click Send", "click Save as Text", "type hello in Subject", "press tab", "down"], "done on the screen: \(screen.log)")
     // Whole conversations, the way people really talk. Each must end with exactly these messages sent, and nothing else.
     for (lines, sent) in [
       (["Send a message to myself on WhatsApp.", "buy milk", "yes"], ["Boss Man (You)|buy milk"]), (["I want to send a message", "to myself", "buy milk", "send it"], ["Boss Man (You)|buy milk"]), (["send me a message on WhatsApp", "call the bank", "haan bhej do"], ["Boss Man (You)|call the bank"]),
@@ -191,7 +223,7 @@ import SwiftUI
       (["tell Raool I'm late", "yes", "yes"], ["Rahul Verma|I'm late"]), (["tell Zoya I'm late", "Rahul", "yes"], ["Rahul Verma|I'm late"]), (["tell Rohit I'm late", "the second one", "ok send"], ["Rohit Sen|I'm late"]), (["message Aman", "Yesterday", "hello", "yes"], ["Aman (Yesterday)|hello"]), (["message Aman", "pehla wala", "hello", "yes"], ["Aman (1:09 AM)|hello"]),
       (["tell Maa I reached", "yes", "tell her I'm eating now", "yes"], ["Maa|I reached", "Maa|I'm eating now"]), (["message Rahul", "ask the doctor first", "yes"], ["Rahul Verma|ask the doctor first"]), (["message Rahul", "Can you come tomorrow?", "yes"], ["Rahul Verma|Can you come tomorrow?"]), (["message Rahul", "Okay see you now yaar", "yes"], ["Rahul Verma|Okay see you now yaar"]), (["message Rahul", "Um, please call me, please", "yes"], ["Rahul Verma|please call me, please"]), (["Rahul ko bolo kal milte hain yaar", "haan"], ["Rahul Verma|kal milte hain yaar"]), (["I want to send a message", "Rahul please", "Jarvis is working", "send it now"], ["Rahul Verma|Jarvis is working"]),
       (["message Rahul", "cancel", "yes"], []), (["tell Rahul I'm late", "no", "yes"], []), (["tell Rahul I'm late", "no, don't send it", "yes"], []), (["tell Rahul I'm late", "mat bhejo", "haan"], []), (["tell Rahul I'm late", "no, send it to Rahul"], []), (["tell Rahul I'm late", "kaise ho", "yes"], []), (["message Rahul", "volume kam karo"], [])] as [([String], [String])] {
-      box.sent = []; let b = Brain(talker: Friend(), book: book, planner: plans, post: box, hands: hands, now: { now }); var said = "", odd = false
+      box.sent = []; let b = Brain(talker: Friend(), book: book, planner: plans, post: box, hands: hands, eyes: PretendEyes(), now: { now }); var said = "", odd = false
       for l in lines { said += "\n    you: \(l)\n    he: \((await b.answer(l)).shown.replacing("\n", with: " / "))"; if said.contains("find \"a\"") { odd = true } }
       must(!odd && box.sent == sent.map { "wa|" + $0 }, "sent \(box.sent), wanted \(sent)\(said)")
     }
@@ -201,10 +233,11 @@ import SwiftUI
     for (say, hope) in [("open notes", "Opened Notes"), ("Chrome kholo", "Google Chrome khol diya"), ("open my downloads folder", "Opened Downloads"), ("YouTube kholo", "youtube.com khol diya"), ("open github dot com", "Opened github.com"), ("open photo", "1. Photo Booth\n2. Photos"), ("second one", "Opened Photos"), ("open zzyx", "couldn't find \"zzyx\""),
       ("find my resume pdf", "1. Resume 2026.pdf\n2. resume old.pdf"), ("pehla wala", "Resume 2026.pdf"), ("find the rent agreement file", "Rent agreement.pdf, in Docs. Open it?"), ("yes", "Opened Rent agreement.pdf"), ("open the last screenshot", "Opened Screenshot 1.png"),
       ("close Safari", "Closed Safari"), ("quit notes", "still open"), ("close Spotify", "Spotify isn't open"), ("close Nots", "Close Notes?"), ("no", "leaving it"), ("restart the mac", "Restart the Mac now?"), ("no", "leaving it"), ("laptop band kar do", "Mac abhi band kar doon?"), ("haan", "band kar raha hoon"),
-      ("volume kam karo", "Volume 65 percent"), ("set the brightness to 40", "Brightness 65"), ("open notes and turn on dark mode", "Opened Notes.\nDark mode is on."), ("battery kitni hai", "80 percent hai, charger laga hai"), ("what time is it", "It's 1:30 pm"), ("aaj date kya hai", "Saturday, 26 December"),
-      ("weather", "Which city"), ("Delhi", "Delhi: 14 degrees now, foggy. Today 9 to 21, 5%"), ("kal ka mausam kaisa hai", "Delhi: kal 7 se 19 degree, barish"), ("aaj ki news sunao", "• Rain & fog in Delhi\n• India win the final"), ("play Kesariya", "Playing \"Kesariya\""), ("google best chai in Delhi", "best chai in Delhi")] {
+      ("volume kam karo", "Volume 65 percent"), ("set the brightness to 40", "Brightness 65"), ("open notes and turn on dark mode", "Opened Notes.\nDark mode is on."), ("open GitHub on Safari", "Opened github.com in Safari"), ("YouTube Chrome mein kholo", "Google Chrome mein youtube.com khol diya"), ("battery kitni hai", "80 percent hai, charger laga hai"), ("what time is it", "It's 1:30 pm"), ("aaj date kya hai", "Saturday, 26 December"),
+      ("weather", "Which city"), ("Delhi", "Delhi: 14 degrees now, foggy. Today 9 to 21, 5%"), ("kal ka mausam kaisa hai", "Delhi: kal 7 se 19 degree, barish"), ("aaj ki news sunao", "• Rain & fog in Delhi\n• India win the final"), ("play Kesariya", "Playing \"Kesariya\""), ("google best chai in Delhi", "Opened \"best chai in Delhi\"")] {
       let r = await brain.answer(say); must(r.shown.lowercased().contains(hope.lowercased()), "\"\(say)\" -> \"\(r.shown)\", wanted \"\(hope)\"")
     }
+    must(hands.log.contains("browser Safari https://github.com") && hands.log.contains("browser Google Chrome https://www.youtube.com"), "GitHub on Safari: \(hands.log)")
     must(!hands.log.contains("restart") && hands.log.contains("shutDown") && !hands.log.contains("quit Nots") && hands.log.contains("open https://www.youtube.com/watch?v=abcdefghijk"), "what the hands did: \(hands.log)")
     must(plans.all.map(\.title) == ["drink water", "meeting with Kabir"], "left over: \(plans.all.map(\.title))"); must(book.notes.map(Notebook.plain) == ["my locker number is 214"], "notes left: \(book.notes)")
     print(wrong == 0 ? "flow ok" : "\(wrong) wrong")
@@ -228,7 +261,7 @@ import SwiftUI
       chat = ["mood kharab hai yaar", "Maa ki yaad aa rahi hai", "I think Rahul is angry with me", "raat ko neend nahi aati", "my laptop is so slow these days", "you're funny", "aaj gym nahi gaya", "Rahul ko kya gift doon birthday pe", "I listened to music all day", "what should I tell Maa about my marks", "kal bahut baarish hui thi", "main padhai pe focus nahi kar pa raha", "do you ever sleep", "Instagram is a waste of time"]
     }
     var n = 0, spent = 0.0; let model = LocalTalker(); _ = await model.grasp("hello"); setbuf(stdout, nil)
-    func fresh() -> (Brain, Box, Pretend) { let b = Box(), h = Pretend(), br = Brain(talker: Friend(model: model), book: Notebook(FileManager.default.temporaryDirectory.appending(path: "jarvis-hard-\(getpid())/Notes.md")), planner: Fake(), post: b, hands: h); br.names = [Person(name: "Rahul Verma"), Person(name: "Maa"), Person(name: "Rohit Jain")]; return (br, b, h) }
+    func fresh() -> (Brain, Box, Pretend) { let b = Box(), h = Pretend(), br = Brain(talker: Friend(model: model), book: Notebook(FileManager.default.temporaryDirectory.appending(path: "jarvis-hard-\(getpid())/Notes.md")), planner: Fake(), post: b, hands: h, eyes: PretendEyes()); br.names = [Person(name: "Rahul Verma"), Person(name: "Maa"), Person(name: "Rohit Jain")]; return (br, b, h) }
     func same(_ a: String, _ b: String) -> Bool { a.lowercased().filter { $0.isLetter || $0.isNumber } == b.lowercased().filter { $0.isLetter || $0.isNumber } }
     if part == 0 || part == 3 { for (i, (said, who, words)) in letters.enumerated() where i >= 0 {
       n += 1; let t = Date(), (b, _, _) = fresh(), r = await b.answer(said), lines = r.shown.split(separator: "\n").map(String.init); spent += Date().timeIntervalSince(t)
@@ -257,14 +290,67 @@ import SwiftUI
     print("\(n - wrong) of \(n) right")
   }
 
-  /// `Jarvis --route 0|1`: half of the everyday lines through the real sorter.
+  /// `Jarvis --look App`: opens it and says what he can see there: kinds and counts, and a few button names.
+  static func look(_ name: String) async {
+    let hands = MacHands(), eyes = MacEyes()
+    do {
+      guard let u = hands.apps()[name] else { return print("no such app") }
+      try await hands.open(u); try await Task.sleep(for: .seconds(1)); let t = Date(), all = try await eyes.things()
+      print("\(eyes.front()): \(all.count) things in \(String(format: "%.2f", Date().timeIntervalSince(t))) s;", Dictionary(grouping: all, by: \.kind).mapValues(\.count)); print(all.filter { !$0.menu && $0.kind != "row" && $0.kind != "field" }.prefix(40).map(\.label))
+    } catch let e as Cannot { print(e.en) } catch { print(error) }
+  }
+
+  /// `Jarvis --plans`: what he would do in apps, on sentences his examples do not have. Presses nothing.
+  static func plans() async {
+    let t = LocalTalker(); var n = 0; setbuf(stdout, nil)
+    for (said, app, want) in [("Notes mein naya note bana aur likh kal bijli ka bill bharna hai", "Notes", ["(new|create)", "kal bijli ka bill bharna hai"]), ("in Notes create a note that says gym at six", "Notes", ["(new|create|command n)", "gym at six"]), ("open a new tab in Safari and go to wikipedia.org", "Safari", ["(command t|new tab)", "wikipedia.org", "enter"]), ("Safari mein youtube.com khol naye tab mein", "Safari", ["(command t|new tab)", "youtube.com", "enter"]),
+      ("in Contacts search for Kabir", "Contacts", ["(search|find|command f)", "Kabir"]), ("in Finder make a new folder", "Finder", ["(new folder|command)"]), ("Calendar mein aaj pe jao", "Calendar", ["today"]), ("in Preview zoom in", "Preview", ["(zoom|command)"]), ("TextEdit mein yeh save karo", "TextEdit", ["(save|command s)"]), ("in Photos go to favourites", "Photos", ["favou?rites"])] {
+      n += 1; let c = Letter.clean(said); var m = Grasp.read(await t.grasp(c), of: c); let vague = if case .order(.open) = m { true } else { m == .unclear || m == .talk || m == .job("agenda") }; if vague, let o = Grasp.inApp(c, [app]) { m = .order(o) }
+      var got = "\(m)", ok = false
+      if case .order(.steps(let a, let goal)) = m, a == app { let p = Steps.plan(await t.moves(goal, app: app), goal: goal); got = "\(p.map { "\($0)" } ?? "no plan")"; ok = p?.count == want.count && zip(p!, want).allSatisfy { "\($0)".range(of: $1, options: [.regularExpression, .caseInsensitive]) != nil } }
+      must(ok, "\"\(said)\" -> \(got)")
+    }
+    print("\(n - wrong) of \(n) right")
+  }
+
+  /// `Jarvis --where`: which way each sentence goes, with the real model and a pretend web: the key, the browser, or just talk.
+  static func whereTo() async {
+    let t = LocalTalker(); var n = 0; setbuf(stdout, nil)
+    for (lines, want) in [(["okay, who was the ruler of France in 1800"], "key"), (["who was the king of France during the French Revolution"], "key"), (["Akbar ke baad kaun raja bana"], "key"), (["which country has the most islands"], "key"), (["Tesla ka malik kaun hai"], "key"), (["when did World War 2 end"], "key"), (["tell me about the Maurya empire"], "key"), (["what happened in the 1857 revolt"], "key"), (["distance between Delhi and Mumbai"], "key"), (["search for best phones under 20000"], "key"), (["how many bones are in the human body"], "key"), (["iPhone 17 vs Pixel 10 which has better camera"], "key"), (["Shivaji Maharaj ka janm kab hua tha"], "key"), (["latest news about ISRO moon mission kya hai"], "key|news"),
+      (["who was the ruler of France in 1800", "search it in the browser"], "browser"), (["who was the ruler of France in 1800", "open it in Chrome"], "browser Google Chrome"), (["search for best laptops in the browser"], "browser"), (["browser mein Taj Mahal ki photos dikhao"], "browser"), (["google who is Narendra Modi"], "browser"),
+      (["how are you today"], ""), (["mujhe history pasand nahi"], ""), (["what should I eat for dinner"], ""), (["tum kahan rehte ho"], ""), (["I miss my school days"], ""), (["do you like cricket"], "")] {
+      n += 1; let h = Pretend(); h.key = true; let b = Brain(talker: Friend(model: t), planner: Fake(), post: Box(), hands: h, eyes: PretendEyes()); var r = ""
+      for (i, l) in lines.enumerated() { if i == lines.count - 1 { h.log = [] }; r = await b.answer(l).shown }
+      let way = h.log.first ?? (r.hasPrefix("•") ? "news" : ""), ok = want.isEmpty ? h.log.isEmpty && r.hasPrefix("(") : want.split(separator: "|").contains { way.hasPrefix($0) } && (want != "browser" || !h.log.contains { $0.hasPrefix("key") })
+      must(ok, "\(lines) -> \(way.isEmpty ? r : way), wanted \(want.isEmpty ? "talk" : want)")
+    }
+    print("\(n - wrong) of \(n) right")
+  }
+
+  /// `Jarvis --time`: where the seconds go, each part on its own.
+  static func time() async {
+    setbuf(stdout, nil); let t = LocalTalker(), mouth = Mouth(folder: Voice.folder)
+    func clock<T>(_ what: String, _ f: () async throws -> T) async { let d = Date(); _ = try? await f(); print(String(format: "%6.2f s  ", Date().timeIntervalSince(d)) + what) }
+    await clock("load the model + first understanding") { await t.grasp("hello there") }
+    await clock("understand") { await t.grasp("thoda awaaz upar kar na") }; await clock("understand, longer") { await t.grasp("let Rahul know I won't make it to the party tonight") }
+    await clock("first standalone") { await t.standalone("and Messi?", after: [Turn(you: "how old is Ronaldo", jarvis: "41")]) }; await clock("standalone") { await t.standalone("how old is he", after: [Turn(you: "who is Messi", jarvis: "A footballer")]) }
+    await clock("first English reply") { try await t.reply(to: "I had a long day", in: .english, past: [], facts: [], mind: "It is evening.") }; await clock("English reply") { try await t.reply(to: "my boss was rude", in: .english, past: [], facts: [], mind: "It is evening.") }
+    await clock("first Hindi reply") { try await t.reply(to: "aaj bahut thak gaya", in: .hinglish, past: [], facts: [], mind: "It is evening.") }; await clock("Hindi reply") { try await t.reply(to: "boss ne daanta", in: .hinglish, past: [], facts: [], mind: "It is evening.") }
+    await clock("first plan for a search") { await t.plan("who ruled France in 1800") }; await clock("plan for a search") { await t.plan("Tesla ka malik kaun hai") }
+    await clock("the search itself") { await MacHands().search("Napoleon France 1800", fresh: false) }
+    let page = Array(repeating: "News, 20 Dec 2026: A long line of news about something that happened somewhere, with some numbers like 1234 and some names in it to read through.", count: 24)
+    await clock("first reading of pages") { try await t.tell("who ruled France in 1800", from: page, today: "Saturday 26 December 2026", in: .english) }; await clock("reading pages") { try await t.tell("who ruled Spain in 1800", from: page, today: "Saturday 26 December 2026", in: .english) }
+    await clock("voice: load + first sentence") { try await mouth.speak("Haan yaar, sounds like a long day.", lang: "en") }; await clock("voice: a sentence") { try await mouth.speak("Go home and get some rest.", lang: "en") }
+  }
+
+  /// `Jarvis --route 0|1`: half of the everyday lines through the real model.
   static func route(_ half: Int) async {
     let talk = "Kaise ho? How are you?|main thak gaya hoon yaar|I'm bored|tell me a joke|ek joke suna na|aaj boss ne bahut daanta sabke saamne|kya karu phir|tum kaun ho|thank you yaar|chai ya coffee?|cricket ya football?|mujhe neend nahi aa rahi|I got the job!!|meri gf se jhagda ho gaya|theek hai, good night|tell me about yourself|what's the meaning of life|mummy ne phone kiya tha|Rahul is so annoying|I talked to my boss today|bolo kuch|haan|no way|should I buy a new phone|kya chal raha hai|you are useless|explain gravity simply|office mein bahut kaam tha|I love this song|mera birthday hai aaj|aaj meeting bahut boring thi|I forgot my keys at home|I finished my work finally|khana kha liya|tell me something funny|ask me anything|tell me about Rahul|text to speech is cool|I want to tell you something".split(separator: "|").map { (String($0), "chat") }
     let jobs = [("note down that the rent is 18000", "note"), ("yaad rakhna meri car ki service March mein hai", "note"), ("likh lo ki doodh wale ko 500 dene hain", "note"), ("what did I tell you about the rent", "recall"), ("maine car ke baare mein kya bola tha", "recall"), ("mera locker number kya hai", "recall"), ("remind me at 6 to call Maa", "remind"), ("kal subah 9 baje gym yaad dilana", "remind"), ("add dentist to my calendar on Monday at 4", "remind"),
       ("what are my reminders", "agenda"), ("aaj kya kya karna hai", "agenda"), ("do I have any meetings tomorrow", "agenda"), ("kal ka plan kya hai", "agenda"), ("mark the milk reminder done", "change"), ("gym wala reminder ho gaya", "change"), ("delete the note about rent", "change"), ("cancel my 6 pm reminder", "change"),
-      ("Rahul ko bolo main late hoon", "message"), ("tell Rahul on WhatsApp I'm late", "message"), ("any new messages", "inbox"), ("Rahul ne kya likha", "inbox"), ("did anyone text me", "inbox"), ("send a message to Priya", "message"), ("tell my brother I will be late", "message"), ("ask Rahul if he is coming", "message"), ("Maa ko message karna hai", "message"), ("open Spotify", "mac"), ("bluetooth band karo", "mac"), ("weather in Delhi", "mac"), ("aaj ki news batao", "mac"), ("who won the cricket match yesterday", "web"), ("who is the prime minister of Japan", "web"), ("latest iPhone ki price kya hai", "web"), ("click the blue button", "control")]
-    var n = 0
-    for (i, (q, want)) in (talk + jobs).enumerated() where i % 2 == half { n += 1; let got = await Brain.want(q); must(got == want, "\(q) -> \(got), wanted \(want)") }
+      ("Rahul ko bolo main late hoon", "message"), ("tell Rahul on WhatsApp I'm late", "message"), ("any new messages", "inbox"), ("Rahul ne kya likha", "inbox"), ("did anyone text me", "inbox"), ("send a message to Priya", "message"), ("tell my brother I will be late", "message"), ("ask Rahul if he is coming", "message"), ("Maa ko message karna hai", "message"), ("open Spotify", "mac"), ("bluetooth band karo", "mac"), ("weather in Delhi", "mac"), ("aaj ki news batao", "mac"), ("who won the cricket match yesterday", "web"), ("who is the prime minister of Japan", "web"), ("latest iPhone ki price kya hai", "web"), ("click the blue button", "mac")]
+    var n = 0; let model = LocalTalker()
+    for (i, (q, want)) in (talk + jobs).enumerated() where i % 2 == half { n += 1; let c = Letter.clean(q), got: String = if let k = Brain.quick(q) { k } else { switch Grasp.read(await model.grasp(c), of: c) { case .message: "message"; case .order: "mac"; case .lookUp: "web"; case .job(let k): k; case .sum: "sum"; default: "chat" } }; must(got == want, "\(q) -> \(got), wanted \(want)") }
     print("\(n - wrong) of \(n) right")
   }
 
@@ -278,7 +364,7 @@ import SwiftUI
       func iMessage(_ t: String, to p: Person) async throws { print("   [would now send an iMessage \"\(t)\" to \(p.label)]") }
     }
     let post = Dry(), t = Date(), names = await post.real.names().count; print("names to listen for: \(names), read in \(String(format: "%.2f", Date().timeIntervalSince(t))) s")
-    let brain = Brain(talker: LocalTalker(), planner: MacPlanner(), post: post, hands: MacHands())
+    let brain = Brain(talker: LocalTalker(), planner: MacPlanner(), post: post, hands: MacHands(), eyes: MacEyes())
     for l in lines { print("> \(l)\n   \(await brain.answer(l).shown.replacing("\n", with: " / "))") }
   }
 
@@ -298,7 +384,7 @@ import SwiftUI
   /// `Jarvis --note-to-self "text"`: the real question, the real yes and the real sending, but only ever to your own "(You)" chat.
   /// Then what reading sees, as counts only: never a name or a word.
   static func noteToSelf(_ text: String) async {
-    let t = Date(), post = MacPost(), brain = Brain(talker: LocalTalker(), book: Notebook(FileManager.default.temporaryDirectory.appending(path: "jarvis-note-to-self")), planner: MacPlanner(), post: post, hands: MacHands())
+    let t = Date(), post = MacPost(), brain = Brain(talker: LocalTalker(), book: Notebook(FileManager.default.temporaryDirectory.appending(path: "jarvis-note-to-self")), planner: MacPlanner(), post: post, hands: MacHands(), eyes: MacEyes())
     _ = await brain.answer("Send a message to myself on WhatsApp.")
     let asked = await brain.answer(text)
     guard asked.yesNo, asked.shown.contains("(You)"), asked.shown.contains("\"\(text)\"") else { return print("he did not ask properly, nothing sent") }

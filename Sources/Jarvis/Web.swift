@@ -121,6 +121,19 @@ static func titles(_ q: String) -> URL { link("https://en.wikipedia.org/w/api.ph
     return answer.lowercased().contains(m.1.lowercased().prefix(4))
   }
 
+  /// The few lines out of the search results that are about the question. Reading is what takes him longest, so he reads little.
+  static func best(_ hits: [String], for question: String, keep: Int = 6) -> [String] {
+    func stems(_ t: String) -> Set<String> { Set(Notebook.keywords(t).map { String($0.prefix(5)) }) }
+    let want = stems(question); var all: [(Int, String, Double)] = []
+    for h in hits {
+      let cut = h.range(of: ": "), head = cut.map { String(h[..<$0.lowerBound]) } ?? "", body = cut.map { String(h[$0.upperBound...]) } ?? h, title = head.suffix(18).contains(",") ? "\(head.prefix(45))… \(head.suffix(17))" : String(head.prefix(60))
+      var piece = ""
+      func add() { if piece.count > 25 { all.append((all.count, "\(title): \(piece)", Double(stems(piece).intersection(want).count) + (piece.contains(#/\d/#) ? 0.6 : 0) - Double(all.count) * 0.02)) }; piece = "" }
+      for s in body.components(separatedBy: ". ") { piece += s + ". "; if piece.count > 200 { add() } }; add()
+    }
+    return all.sorted { $0.2 > $1.2 }.prefix(keep).sorted { $0.0 < $1.0 }.map { String($0.1.prefix(380)) }
+  }
+
   /// Sums are done by arithmetic, not by a language model. Only digits and + - * / ( ) are let in.
   static func sum(_ s: String) -> String? {
     guard s.wholeMatch(of: #/[\d\s+\-*\/().]{1,80}/#) != nil, s.contains(#/\d\s*[+\-*\/]/#), let n = JSContext()?.evaluateScript(s), n.isNumber, n.toDouble().isFinite else { return nil }

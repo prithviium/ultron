@@ -8,13 +8,38 @@ enum Order: Equatable {
   case open(String), quit(String), find(String), latest(screenshot: Bool)
   case volume(Level), mute(Bool), brightness(Level), dark(Bool), wifi(Bool), bluetooth(Bool), media(Media), screenshot
   case lock, sleep, restart, shutDown, battery, time, date
-  case search(String, youTube: Bool), play(String), weather(String?, tomorrow: Bool), news(String?)
+  case browse(String?, in: String?), search(String, youTube: Bool), play(String), weather(String?, tomorrow: Bool), news(String?)
+  case click(String), type(String, into: String?), press(String), scroll(down: Bool), steps(app: String?, goal: String)
 
   /// "open Notes and turn the volume down" is two orders, but only when every part is one: "play rock and roll" stays whole.
   static func readAll(_ said: String) -> [Order]? {
+    if let b = browse(said) { return [b] }
     let parts = said.replacing(#/(?i),? (?:and then|and|aur phir|aur|phir|then) /#, with: "\u{1}").split(separator: "\u{1}").map { read(String($0)) }
     if parts.count > 1, !parts.contains(nil) { return parts.map { $0! } }
     return read(said).map { [$0] }
+  }
+
+  /// Only when you name the browser does a question open there; otherwise he reads up and answers. nil = "it": what you just asked about.
+  static func browse(_ said: String) -> Order? {
+    let s = Letter.clean(said).trimmingCharacters(in: CharacterSet(charactersIn: ".!?। ")), low = s.lowercased()
+    if low.contains(#/\b(?:tell me|let me know|batao|bata|bata do|answer me)\b/#) { return nil } // "google it and tell me" wants the answer
+    let b = "(?:the |my |a |new )*(browser|web browser|internet|google|chrome|google chrome|safari|brave|brave browser|firefox|edge|arc)(?: browser| tab)?", verb = "(?:search|search for|look up|look for|find|open|open up|show|show me|check|google|pull up|bring up)"
+    func groups(_ p: String) -> [String]? {
+      guard let m = try! NSRegularExpression(pattern: "(?i)^(?:\(p))$").firstMatch(in: s, range: NSRange(s.startIndex..., in: s)) else { return nil }
+      return (1..<m.numberOfRanges).map { Range(m.range(at: $0), in: s).map { String(s[$0]).trimmingCharacters(in: CharacterSet(charactersIn: " ,:\"“”")) } ?? "" }
+    }
+    func made(_ what: String, _ app: String) -> Order? {
+      let name = app.lowercased(), what = what.replacing(#/(?i)^(?:for|about) |\s+ko$/#, with: "")
+      let it = what.isEmpty || what.wholeMatch(of: #/(?i)(?:it|this|that|them|isko|ise|isse|usko|use|yeh|ye|woh|the answer|that one)/#) != nil
+      return .browse(it ? nil : what, in: ["browser", "web browser", "internet", "google"].contains(name) ? nil : name)
+    }
+    if let g = groups("open(?: up)? \(b) and (?:search|look|find)(?: up| for)? (.+)") { return made(g[1], g[0]) }
+    if let g = groups("(?:search|look|find|check) (?:in|on|with|using) \(b)(?: for| about)?(?: (.+))?") { return made(g[1], g[0]) }
+    if let g = groups("\(verb) (.+?) (?:in|on|with|using) \(b)") { return made(g[0], g[1]) }
+    if let g = groups("\(b) (?:pe|par|mein|me) (?:(.+?) )?(?:search|khol|kholo|khol do|khol de|dikha|dikhao|dikha do|open|dhoondo|dhundo|dekho|dekh)(?: (?:kar|karo|kar do|kar de|do|de|na))?") { return made(g[1], g[0]) }
+    if let g = groups("(.+?) (?:ko )?\(b) (?:pe|par|mein|me) (?:search|khol|kholo|khol do|khol de|dikha|dikhao|dikha do|open|dhoondo|dhundo|dekho|dekh)(?: (?:kar|karo|kar do|kar de|do|de|na))?") { return made(g[0], g[1]) }
+    if groups("google (?:it|this|that|isko|karo|kar|kar do|kar de)") != nil { return .browse(nil, in: nil) }
+    return nil
   }
 
   static func read(_ said: String) -> Order? {
@@ -64,6 +89,14 @@ enum Order: Equatable {
       if has("brightness|roshni") || (has("screen|display") && has("brighter|dimmer|dim|bright")), let l = level() { return .brightness(l) }
     }
 
+    // Inside the app in front.
+    if let g = groups("(?:click|tap|double click)(?: on)? (.+)") ?? groups("(.+?) (?:pe |par |ko )?(?:click|tap|daba|dabao|daba do|daba de)(?: \(kar))?"), !asksHow { return Keys.read(g[0]) != nil && !low.contains("click") ? .press(g[0]) : .click(g[0]) }
+    if let g = groups("(?:press|hit)(?: the)? (.+)") { return Keys.read(g[0]) != nil ? .press(g[0]) : .click(g[0]) }
+    if let g = groups("type (?:out )?(.+?)(?: (?:in|into) the (.+?)(?: (?:field|box|bar))?)?") { return .type(g[0], into: g.count > 1 ? g[1] : nil) }
+    if let g = groups("(.+?) (?:type|likh) (?:karo|kar do|kar de|kar|do|de)") { return .type(g[0], into: nil) }
+    if groups("scroll(?: \(kar)| down| (?:a )?(?:bit|little) down)?|(?:neeche|niche) (?:scroll )?(?:\(kar)|jao|ja)") != nil { return .scroll(down: true) }
+    if groups("scroll (?:back )?up|(?:upar|oopar) (?:scroll )?(?:\(kar)|jao|ja)") != nil { return .scroll(down: false) }
+
     // The Mac itself. "laptop band karo" must come before closing an app.
     if groups("lock(?: (?:the |my |this )?(?:screen|\(mac)))?|(?:screen|\(mac)) (?:ko )?lock \(kar)") != nil { return .lock }
     if groups("(?:put (?:the |my |this )?\(mac) to sleep|sleep (?:the |my )?\(mac)|\(mac) (?:ko )?(?:sula|sleep|sleep mein|sleep pe)(?: daal)? ?\(kar))") != nil { return .sleep }
@@ -80,16 +113,14 @@ enum Order: Equatable {
 
     // Music, video and searching.
     let song = "(?:music|song|songs|gaana|gana|gaane|gane|video|track|audio)"
-    if groups("(?:next|skip)(?: (?:the |this )?\(song))?|(?:agla|next)(?: wala)? \(song)(?: (?:chalao|chala do|bajao|baja do|laga do|lagao|\(kar)))?|\(song) (?:badlo|badal do|change \(kar))|change the song") != nil { return .media(.next) }
+    if groups("(?:next|skip)(?: (?:the |this )?\(song))?|skip (?:it|this)(?: one)?|(?:agla|next)(?: wala)? \(song)(?: (?:chalao|chala do|bajao|baja do|laga do|lagao|\(kar)))?|\(song) (?:badlo|badal do|change \(kar))|change the song") != nil { return .media(.next) }
     if groups("(?:previous|go back a)(?: \(song))?|(?:pichla|previous)(?: wala)? \(song)(?: (?:chalao|chala do|bajao|baja do|laga|lagao|laga do|\(kar)))?") != nil { return .media(.previous) }
     if groups("pause(?: (?:it|the |this |my )?\(song)?)?|stop (?:the |this |my )?\(song)|\(song) (?:ko )?(?:pause|band|bandh|stop|rok|roko)(?: \(kar))?") != nil { return .media(.pause) }
     if groups("(?:play|resume|unpause)(?: (?:it|the |my )?\(song)?)?|\(song) (?:chalu \(kar)|resume \(kar)|play \(kar))") != nil { return .media(.play) }
     if let g = groups("(?:search|look up|find) (?:for )?(.+?) (?:on|in) youtube") ?? groups("(?:search )?youtube (?:pe|par|mein|for) (.+?)(?: (?:search|dhoondo|dhundho|dikhao)(?: \(kar))?)") { return .search(g[0], youTube: true) }
     if let g = groups("play (.+?)(?: (?:on|from|in) (?:youtube|spotify|apple music))?") ?? groups("(?:youtube (?:pe|par) )?(.+?) (?:baja|bajao|baja do|baja de)") ?? groups("youtube (?:pe|par) (.+?) (?:chala|chalao|chala do|chala de|laga|lagao|laga do|laga de)") ?? groups("(.*\\b\(song)) (?:chala|chalao|chala do|chala de|laga|lagao|laga do|laga de)") { return .play(g[0]) }
-    if let g = groups("(?:google|search(?: the web| google| online| the internet)?(?: for)?|look up) (.+?)(?: (?:on google|online|on the web|on the internet))?") ?? groups("(?:google pe |google par )?(.+?) (?:google|search) \(kar)") {
-      // "search the web and tell me" wants an answer, not a page; and "it" has to be understood first.
-      if has("tell me|let me know|batao|bata|bata do|answer") || g[0].range(of: "(?i)^(?:(?:and|for|about|the web|online|internet|web|net|pe|it|this|that|him|her|them|uska|uski|iska|yeh|woh)\\b ?)+$", options: .regularExpression) != nil { return nil }
-      return .search(g[0], youTube: false) }
+    // "search for ..." without a browser in it wants an answer, so it is not an order.
+    if let g = groups("google (.+?)") ?? groups("(.+?) google \(kar)"), !has("tell me|batao|bata") { return .browse(g[0], in: nil) }
 
     // Apps, sites and folders.
     if let g = groups("(?:open|launch|go to|open up)(?: up)? (.+)") ?? groups("(.+?) (?:khol|kholo|kholna|khol do|khol de|khol dena|open \(kar)|chalu \(kar))") {
@@ -103,7 +134,7 @@ enum Order: Equatable {
     return nil
   }
 
-  static let sites = ["youtube": "https://www.youtube.com", "gmail": "https://mail.google.com", "email": "https://mail.google.com", "google": "https://www.google.com", "github": "https://github.com", "instagram": "https://www.instagram.com", "insta": "https://www.instagram.com", "facebook": "https://www.facebook.com", "twitter": "https://x.com", "x": "https://x.com", "linkedin": "https://www.linkedin.com", "netflix": "https://www.netflix.com", "reddit": "https://www.reddit.com", "amazon": "https://www.amazon.in", "flipkart": "https://www.flipkart.com", "spotify": "https://open.spotify.com", "chatgpt": "https://chatgpt.com", "claude": "https://claude.ai", "googlemaps": "https://maps.google.com", "googledrive": "https://drive.google.com", "drive": "https://drive.google.com", "googledocs": "https://docs.google.com", "googlecalendar": "https://calendar.google.com", "hotstar": "https://www.hotstar.com", "primevideo": "https://www.primevideo.com", "wikipedia": "https://www.wikipedia.org", "whatsappweb": "https://web.whatsapp.com", "vercel": "https://vercel.com"]
+  static let sites = ["browser": "https://www.google.com", "youtube": "https://www.youtube.com", "gmail": "https://mail.google.com", "email": "https://mail.google.com", "google": "https://www.google.com", "github": "https://github.com", "instagram": "https://www.instagram.com", "insta": "https://www.instagram.com", "facebook": "https://www.facebook.com", "twitter": "https://x.com", "x": "https://x.com", "linkedin": "https://www.linkedin.com", "netflix": "https://www.netflix.com", "reddit": "https://www.reddit.com", "amazon": "https://www.amazon.in", "flipkart": "https://www.flipkart.com", "spotify": "https://open.spotify.com", "chatgpt": "https://chatgpt.com", "claude": "https://claude.ai", "googlemaps": "https://maps.google.com", "googledrive": "https://drive.google.com", "drive": "https://drive.google.com", "googledocs": "https://docs.google.com", "googlecalendar": "https://calendar.google.com", "hotstar": "https://www.hotstar.com", "primevideo": "https://www.primevideo.com", "wikipedia": "https://www.wikipedia.org", "whatsappweb": "https://web.whatsapp.com", "vercel": "https://vercel.com"]
   static let folders = ["downloads": "Downloads", "download": "Downloads", "desktop": "Desktop", "documents": "Documents", "pictures": "Pictures", "movies": "Movies", "home": "", "jarvisnotes": "Jarvis/Notes.md", "jarvismemory": "Jarvis/Memory.md", "yourmemory": "Jarvis/Memory.md"]
   static let nicknames = ["vscode": "Visual Studio Code", "vs code": "Visual Studio Code", "chrome": "Google Chrome", "edge": "Microsoft Edge", "settings": "System Settings", "system preferences": "System Settings", "word": "Microsoft Word", "powerpoint": "Microsoft PowerPoint"]
 }
