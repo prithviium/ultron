@@ -20,4 +20,10 @@ M=https://huggingface.co/mlx-community/gemma-4-e4b-it-4bit/resolve/main
 for f in config.json generation_config.json processor_config.json tokenizer_config.json tokenizer.json chat_template.jinja model.safetensors.index.json model.safetensors; do get "$M/$f" "$HOME_DIR/model/$f"; done
 H=https://huggingface.co/mlx-community/Qwen3-ASR-1.7B-4bit/resolve/main
 for f in vocab.json merges.txt model.safetensors; do get "$H/$f" "$HOME_DIR/hearing/$f"; done
+# GitHub's own command line tool (MIT), so that he can tell you about your GitHub. Yours is used when you have it.
+if ! command -v gh >/dev/null && [ ! -x "$HOME_DIR/gh" ]; then
+  get https://github.com/cli/cli/releases/download/v2.107.0/gh_2.107.0_macOS_arm64.zip "$T/gh.zip"
+  echo "91e143fc21df77ec3130b7e68711f71075dd6aae330296f25fc8819a2f574fbe  $T/gh.zip" | shasum -a 256 -c -
+  unzip -qo -j "$T/gh.zip" "*/bin/gh" -d "$HOME_DIR"; chmod +x "$HOME_DIR/gh"
+fi
 echo "Ready. Now: ./build.sh run"

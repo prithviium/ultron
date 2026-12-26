@@ -80,6 +80,7 @@ import SwiftUI
     let long = "Intro about the player, long enough to count as a real paragraph here.\n" + String(repeating: "He was born in a small town and liked to swim in the sea with his friends.\n", count: 30) + "As of May he has scored 992 official career goals for club and country, a record.\n"
     must(Web.passages([("P", long)], for: "career goals total", keep: 2).contains { $0.contains("992") }, "finding the right part of a long page")
     for said in ["search the web and tell me", "Search the web and tell me.", "google it and tell me", "search it online", "search for the score and tell me", "search for best phones under 20000"] { must(Order.readAll(said) == nil, "a follow-up taken as a search: \(said)") }
+    must(Grasp.toTheEnd("khana kha liya", in: "WhatsApp kar Maa ko, khana kha liya maine") == "khana kha liya maine" && Grasp.toTheEnd("hi", in: "Maa ko hi bhej do") == "hi" && Grasp.toTheEnd("I'm late", in: "tell Rahul I'm late please") == "I'm late", "the last word of a message")
     must(Order.readAll("open Notes and turn the volume down") == [.open("Notes"), .volume(.by(-15))] && Order.readAll("Safari kholo aur volume badhao")?.count == 2 && Order.readAll("play rock and roll")?.count == 1, "two orders in one")
 
     for (said, who, what) in [("I want to send a message to Rahul", "Rahul", nil), ("send Rahul a message", "Rahul", nil), ("send Rahul a message saying I'm late", "Rahul", "I'm late"), ("can you send a message to Rahul for me", "Rahul", nil), ("Send s- send it to Rahul.", "Rahul", nil), ("um, message Rahul please", "Rahul", nil), ("send me a message on WhatsApp", "me", nil), ("Send a message to myself on WhatsApp.", "myself", nil),
@@ -111,7 +112,7 @@ import SwiftUI
 
     if let dir = CommandLine.arguments.dropFirst(2).first {
       for (name, mood, heard, said) in [("1 waiting", Mood.waiting, "", ""), ("2 listening", .listening, "Kal subah nau baje", ""), ("3 working", .working, "Kaise ho? How are you?", ""),
-        ("4 asking", .asking, "Rahul ko bolo main late hoon", "Rahul ko bhej doon: \"Main late hoon\"?"), ("5 speaking", .speaking, "aaj boss ne bahut daanta sabke saamne", "Uff yaar, sabke saamne? Yeh toh galat hai. Tu theek hai na, ya bahut bura laga?")] {
+        ("4 asking", .asking, "Rahul ko bolo main late hoon", "Rahul ko bhej doon: \"Main late hoon\"?"), ("6 GitHub", .asking, "", "Can I look at your GitHub? I only read, never change."), ("7 code", .speaking, "yes", "ABCD-1234\nIt's copied. Paste it on the page I opened, then approve."), ("5 speaking", .speaking, "aaj boss ne bahut daanta sabke saamne", "Uff yaar, sabke saamne? Yeh toh galat hai. Tu theek hai na, ya bahut bura laga?")] {
         let j = Jarvis(); j.mood = mood; j.heard = heard; j.said = said; j.level = 0.7; j.yesNo = mood == .asking; j.seed = Int(name.prefix(1))!; j.since = Date().addingTimeInterval(-3)
         let r = ImageRenderer(content: FloorView(j: j)); r.scale = 2
         guard let img = r.nsImage?.tiffRepresentation, let png = NSBitmapImageRep(data: img)?.representation(using: .png, properties: [:]) else { fatalError("no picture") }
@@ -128,7 +129,7 @@ import SwiftUI
     setbuf(stdout, nil)
     // His memory here is a throwaway one. "NEXT DAY" restarts him a day later with only what he kept.
     let dir = FileManager.default.temporaryDirectory.appending(path: "jarvis-chat-\(getpid())"), talker = LocalTalker(); var days = 0.0; defer { try? FileManager.default.removeItem(at: dir) }
-    func wake() -> Brain { let d = days; return Brain(talker: talker, book: Notebook(dir.appending(path: "Notes.md")), planner: MacPlanner(), post: MacPost(), hands: MacHands(), eyes: MacEyes(), memory: Mind(facts: dir, log: dir.appending(path: "talk.json")), now: { Date().addingTimeInterval(d * 86400) }) }
+    func wake() -> Brain { let d = days; let b = Brain(talker: talker, book: Notebook(dir.appending(path: "Notes.md")), planner: MacPlanner(), post: MacPost(), hands: MacHands(), eyes: MacEyes(), octo: MacOcto(MacHands()), memory: Mind(facts: dir, log: dir.appending(path: "talk.json")), now: { Date().addingTimeInterval(d * 86400) }); b.gitHubAllowed = true; return b }
     _ = await talker.grasp("hello"); var brain = wake()
     for l in lines where l != "--linger" {
       if l == "NEXT DAY" { days += 1; print("---- next day; he remembers: \(brain.memory.facts.map(Notebook.plain))"); brain = wake(); continue }
@@ -154,6 +155,17 @@ import SwiftUI
     func recent() async throws -> [Latest] { [Latest(who: "Maa", text: "khana khaya?", time: "1:09 AM", mine: false, unread: 2), Latest(who: "Rahul Verma", text: "ok bro", time: "12:01 AM", mine: true, unread: 0)] }
     func whatsApp(_ t: String, to p: Person) async throws { if stuck { throw PostTrouble.draft(p.name) }; sent.append("wa|\(p.label)|\(t)") }
     func iMessage(_ t: String, to p: Person) async throws { sent.append("im|\(p.name)|\(t)") }
+  }
+  final class PretendOcto: Octo {
+    static let day = "2026-12-26T06:30:00Z"
+    static func repo(_ n: String, issues: Int, state: String?) -> String { #"{"name":"\#(n)","nameWithOwner":"me/\#(n)","url":"https://github.com/me/\#(n)","pushedAt":"\#(day)","stargazerCount":\#(n == "jarvis" ? 12 : 3),"issues":{"totalCount":\#(issues),"nodes":[\#((0..<issues).map { item(40 + $0, n, "Crash on start \($0)") }.joined(separator: ","))]},"pullRequests":{"totalCount":0,"nodes":[]},"defaultBranchRef":{"target":{"messageHeadline":"Fix the voice","committedDate":"\#(day)","url":"https://github.com/me/\#(n)/commit/1","statusCheckRollup":\#(state.map { #"{"state":"\#($0)"}"# } ?? "null"),"history":{"nodes":[{"messageHeadline":"Fix the voice","committedDate":"\#(day)"}]}}}}"# }
+    static func item(_ k: Int, _ r: String, _ t: String) -> String { #"{"number":\#(k),"title":"\#(t)","url":"https://github.com/me/\#(r)/issues/\#(k)","createdAt":"\#(day)","author":{"login":"asha"},"repository":{"name":"\#(r)","nameWithOwner":"me/\#(r)"}}"# }
+    static let hub: Hub = { let none = #"{"issueCount":0,"nodes":[]}"#
+      return try! Hub.read(Data(#"{"data":{"viewer":{"login":"me","repositories":{"totalCount":2,"nodes":[\#(repo("jarvis", issues: 0, state: nil)),\#(repo("pay-day", issues: 1, state: "FAILURE"))]},"contributionsCollection":{"contributionCalendar":{"weeks":[{"contributionDays":[{"date":"2026-12-23","contributionCount":0},{"date":"2026-12-24","contributionCount":3},{"date":"2026-12-25","contributionCount":4},{"date":"2026-12-26","contributionCount":2}]}]}},"today":{"commitContributionsByRepository":[{"repository":{"name":"jarvis","nameWithOwner":"me/jarvis"},"contributions":{"totalCount":2}}]}},"mine":{"issueCount":1,"nodes":[\#(item(40, "pay-day", "Crash on start 0"))]},"assigned":\#(none),"pulls":\#(none),"review":\#(none)}}"#.utf8), Hub.self) }()
+    func signedIn() async -> Bool? { true }
+    func signIn(_ code: @escaping @MainActor (String) -> Void) async -> Bool { true }
+    func everything() async throws -> Hub { Self.hub }
+    func repo(_ f: String) async throws -> Hub.Repo { Self.hub.viewer.repositories.nodes.first { $0.nameWithOwner == f }! }
   }
   final class PretendEyes: Eyes {
     var log: [String] = [], app = "Mail"
@@ -210,6 +222,18 @@ import SwiftUI
     for (said, want) in [("search running shoes on Amazon", Order.shop("running shoes", at: "amazon", in: nil)), ("Flipkart pe headphones dhoondo", .shop("headphones", at: "flipkart", in: nil)), ("search on GitHub for whisper models", .shop("whisper models", at: "github", in: nil)), ("search GitHub for llama", .shop("llama", at: "github", in: nil)), ("find Akbar on Wikipedia in Safari", .shop("Akbar", at: "wikipedia", in: "safari")), ("search images of Taj Mahal", .shop("Taj Mahal", at: "images", in: nil)), ("Taj Mahal ki photos dikhao", .shop("Taj Mahal", at: "images", in: nil)),
       ("search GitHub", .browse("GitHub", in: nil)), ("search for GitHub on my Safari", .browse("GitHub", in: "safari")), ("search for the best laptops", nil), ("search who won the last IPL", nil), ("show me my photos", nil), ("search Kesariya on YouTube", nil)] as [(String, Order?)] { must(Order.browse(said) == want, "search: \"\(said)\" -> \(Order.browse(said).map { "\($0)" } ?? "nothing")") }
     must(Order.read("search my files for resume") == .find("resume") && Order.read("search marksheet on my laptop") == .find("marksheet") && Order.read("search Kesariya on YouTube") == .search("Kesariya", youTube: true) && Brain.quick("search") == "ask what" && Brain.quick("search something for me") == "ask what", "search in files, on YouTube, or for nothing yet")
+    // GitHub: asked for once, then read; follow-ups and "open it"; the words of others are not kept.
+    let mine = ["jarvis", "payday", "noah", "taskly", "SIH", "weather-app"]
+    for (said, want) in [("what happened on my GitHub", "overview -"), ("GitHub ka kya haal hai", "overview -"), ("what is the latest issue", "issues -"), ("any new issues on GitHub", "issues -"), ("check jarvis issues", "issues jarvis"), ("check the payday repo", "overview payday"), ("payday repo ke issues batao", "issues payday"), ("how much did I use GitHub today", "activity -"), ("show my GitHub activity", "activity -"), ("my daily GitHub usage", "activity -"), ("GitHub streak kitni hai", "activity -"), ("any pull requests on noah", "pulls noah"), ("open pull requests kitne hain", "pulls -"), ("last commit on jarvis", "commits jarvis"), ("is the build failing on gloss repo", "builds gloss"),
+      ("how many stars does jarvis have", "stars jarvis"), ("check facebook/react issues", "issues facebook/react"), ("status of my weather app", "overview weather-app"), ("jarvis repo ka status batao", "overview jarvis"), ("GitHub notifications dikhao", "notices -"),
+      ("open GitHub", nil), ("open GitHub on Safari", nil), ("GitHub kholo", nil), ("search whisper on GitHub", nil), ("I have issues with my friend", nil), ("what is noah doing", nil), ("star wars kaisi movie hai", nil), ("I committed a mistake", nil), ("Rahul has a new issue with me", nil)] as [(String, String?)] {
+      let g = HubAsk.read(said, mine), got = g.map { "\($0.what.rawValue) \($0.repo ?? "-")" }; must(got == want, "GitHub: \"\(said)\" -> \(got ?? "nothing"), wanted \(want ?? "nothing")")
+    }
+    let web = Pretend(), gb = Brain(talker: Friend(), book: book, planner: plans, post: box, hands: web, eyes: PretendEyes(), octo: PretendOcto(), now: { ISO8601DateFormatter().date(from: "2026-12-26T08:00:00Z")! })
+    for (say, hope) in [("what happened on my GitHub", "Can I look at your GitHub?"), ("no", "stay out of it"), ("any new issues on GitHub", "Can I look"), ("yes", "1 open issue.\n· pay-day #40 Crash on start 0 (1 hour ago)"), ("open it", "It's open"), ("what happened on my GitHub", "The build is failing on pay-day."), ("check the jarvis repo", "jarvis: no open issues, no pull requests.\nLast commit 1 hour ago: Fix the voice."), ("and pay day?", "pay-day: 1 open issue"), ("isko kholo", "khol diya"), ("my GitHub activity", "2 contributions today (jarvis 2). 9 in the last 7 days, and a 3-day streak."), ("pay-day repo ke issues batao", "pay-day par 1 open issue hai."), ("check the zebra repo", "no repository called \"zebra\""), ("how many stars do I have on GitHub", "15 stars in all"), ("open it", "It's open"), ("disconnect GitHub", "won't look"), ("any new issues on GitHub", "Can I look")] {
+      let r = await gb.answer(say); must(r.shown.contains(hope), "GitHub: \"\(say)\" -> \"\(r.shown)\", wanted \"\(hope)\"")
+    }
+    must(web.log.first == "browser https://github.com/me/pay-day/issues/40" && !gb.memory.turns.contains { $0.jarvis.contains("Crash") }, "opening the issue, or keeping its words: \(web.log)")
     // Inside an app: what is risky waits for a yes, secrets are never touched.
     let screen = PretendEyes(), hand = Brain(talker: Friend(), book: book, planner: plans, post: box, hands: hands, eyes: screen, now: { now })
     for (say, hope) in [("click bold", "Clicked Bold"), ("click send", "Click \"Send\" in Mail?"), ("no", "leaving it"), ("click on send", "Click \"Send\""), ("yes", "Done."), ("click save", "1. Save as PDF (button)\n2. Save as Text (button)"), ("second one", "Clicked Save as Text"), ("click archive", "don't see \"archive\""), ("click password", "don't see"), ("click compose", "Click \"Bold\" instead in Mail?"), ("no", "leaving it"), ("type hello in the subject field", "Typed it"), ("type 1234 in the password field", "don't see that field"), ("press enter", "Press enter in Mail?"), ("kaise ho", "()"), ("press tab", "Pressed it"), ("scroll down", "There.")] {

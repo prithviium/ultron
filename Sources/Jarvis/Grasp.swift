@@ -37,6 +37,12 @@ enum Grasp {
     let small = said[..<r.lowerBound].firstMatch(of: #/(?i)\b(?:the|a|an|my|your|our) $/#).map { String($0.0) } ?? "" // models like to drop these
     return small + String(said[r]) + (said[r.upperBound...].hasPrefix("?") ? "?" : "")
   }
+  /// A word or two left over after the message is still the message, unless it is part of the asking ("... bhej do", "please").
+  static func toTheEnd(_ words: String, in said: String) -> String {
+    guard let r = said.range(of: words) else { return words }
+    let rest = said[r.upperBound...].trimmingCharacters(in: CharacterSet(charactersIn: " .?!,")), left = rest.split(separator: " ")
+    return left.isEmpty || left.count > 2 || left.contains { onlyAsking(String($0)) } || rest.contains(#/(?i)\b(?:ko|on|pe|to)\b/#) ? words : words + " " + rest
+  }
   /// Without the model: the side of the name with more in it, less the asking around it.
   static func words(before: String, after: String) -> String? {
     func bare(_ t: String) -> String { var w = t.split(separator: " ").map(String.init); while let f = w.first, onlyAsking(f) { w.removeFirst() }; return w.joined(separator: " ").trimmingCharacters(in: CharacterSet(charactersIn: " ,:\"“”.")) }
@@ -44,7 +50,7 @@ enum Grasp {
     return best.isEmpty ? nil : best
   }
 
-  enum Meaning: Equatable { case message(who: String, words: String?), order(Order), lookUp, sum(String), job(String), talk, unclear }
+  enum Meaning: Equatable { case message(who: String, words: String?), order(Order), lookUp, sum(String), job(String), hub(HubAsk, String?), talk, unclear }
   /// With the day in it, or "the last IPL" means nothing.
   static var rules: String { """
     You turn what the user says to their Mac assistant into one line: action | name or thing | words. English, Hindi or Hinglish; the start may be cut off and words may be misheard.
@@ -59,6 +65,7 @@ enum Grasp {
     calculate | the sum, using only numbers and + - * / ( )
     note: they ask to write something down or remember it.  remind: they want a reminder, or something put in the calendar.  agenda: they ask what reminders, meetings or plans they have.
     change: a reminder or note is done, or should be deleted.  recall: they ask what they told you before, or a fact of their own life.  inbox: they ask for new messages, or what someone wrote to them.
+    github | repository, or empty | overview, issues, pulls, activity, commits, builds or stars: they ask how their own GitHub, code project or repository is doing
     talk: everything else. Feelings, stories, opinions, advice, jokes, how things work, the user's own life, or something that already happened are talk.
     Copy names, things and words exactly, except in look_up. Never answer the user.
     Today is \(Date().formatted(.dateTime.day().month(.wide).year().locale(Locale(identifier: "en_GB")))). In look_up, turn "last", "this year", "next" into the year.
@@ -69,7 +76,7 @@ enum Grasp {
     ("aaj bahut thak gaya", "talk"), ("why is the sky blue", "talk"), ("let my sister know dinner is ready", "message | sister | dinner is ready"), ("text Neha back sure, see you", "message | Neha | sure, see you"), ("kitna charge hai", "battery"), ("Notes mein ek note bana, doodh lana hai", "steps | Notes | ek note bana, doodh lana hai"), ("open a new tab in Chrome and go to github.com", "steps | Chrome | open a new tab and go to github.com"),
     ("how tall is Virat", "look_up | Virat Kohli height"), ("petrol kitne ka hai aaj", "look_up | petrol price today India"), ("search online who won the 2011 world cup and tell me", "look_up | 2011 cricket world cup winner"), ("Taj Mahal kab bana tha", "look_up | Taj Mahal year built"),
     ("what's 15 percent of 640", "calculate | 640*15/100"), ("kal subah 8 baje dawai yaad dilana", "remind"), ("aaj mera kya plan hai", "agenda"), ("mera passport number kya tha", "recall"), ("what did I say about Neha", "recall"), ("likh le ki gas wale ka number 40 hai", "note"), ("Neha ka koi message aaya", "inbox"), ("paani wala reminder ho gaya", "change"), ("Neha said she'd call me", "talk"),
-    ("tell me about the Ashoka pillar", "look_up | Ashoka pillar"), ("Mughal samrajya ke baare mein bata", "look_up | Mughal empire"), ("tell me about yourself", "talk"), ("wow nice", "talk"), ("volume thoda aur badha", "volume_up")]
+    ("tell me about the Ashoka pillar", "look_up | Ashoka pillar"), ("Mughal samrajya ke baare mein bata", "look_up | Mughal empire"), ("tell me about yourself", "talk"), ("has anyone reported a bug in my weather-app project", "github | weather-app | issues"), ("maine aaj kitna code push kiya", "github | | activity"), ("did my build pass", "github | | builds"), ("wow nice", "talk"), ("volume thoda aur badha", "volume_up")]
   /// The new sentence with what was said just before it.
   static func inContext(_ said: String, _ past: [Turn]) -> String { past.suffix(2).map { "[user: \($0.you.prefix(160))] [you: \($0.jarvis.prefix(120))] " }.joined() + said }
 
@@ -109,8 +116,9 @@ enum Grasp {
     case "inbox" where !said.contains(#/(?i)\?|\b(?:any|new|koi|naya|naye|kya|what|did|read|check|show|unread|padh\w*|dikha\w*|suna\w*|aaya|aayi|aaye)\b/#): return .talk
     case "note", "remind", "agenda", "change", "recall", "inbox": return .job(act)
     case "calculate": return .sum(thing)
+    case "github": return .hub(HubAsk(rawValue: f.count > 2 ? f[2].lowercased() : "") ?? .overview, real)
     case "steps": return .order(.steps(app: real, goal: said))
-    case "message": return .message(who: thing, words: f.count > 2 ? verbatim(f[2...].joined(separator: "|"), in: said) : nil)
+    case "message": return .message(who: thing, words: f.count > 2 ? verbatim(f[2...].joined(separator: "|"), in: said).map { toTheEnd($0, in: said) } : nil)
     case "open": return on { .open($0) }
     case "close": return on { .quit($0) }
     case "find_file": return on { .find($0) }

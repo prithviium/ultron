@@ -13,13 +13,14 @@ Press **Option+Space**, talk, and he answers in a small square in the corner. Th
 - **Opens and closes**: "YouTube kholo", "find my resume pdf", "close Safari"
 - **Changes settings**: volume, brightness, dark mode, Wi-Fi, Bluetooth, music, lock, sleep, restart
 - **Works inside apps you allow**: "click New Note", "type buy milk", "press command S", "Notes mein naya note bana aur likh doodh lana hai"
+- **Watches your GitHub**: "what happened on my GitHub", "latest issue", "check the jarvis repo", "any pull requests on noah", "how much did I use GitHub today", then "open it"
 - **Looks things up** and tells you: weather, news, "who was the ruler of France in 1800". "Search running shoes on Amazon" searches there. Say the browser ("open GitHub in Safari", "search it in the browser") and he opens it there instead
 
 He always asks before sending a message, restarting or shutting down, and before a click that sends, deletes, pays, posts or allows something. He never types in password fields and stays out of password apps.
 
 ## What leaves your Mac
 
-Only what you ask him to look up: a city (Open-Meteo), a news topic (Google News), a question (Google News and Wikipedia, or Google News and Tavily if you add a key) or a song (YouTube). Messages go through your own WhatsApp or Messages app. Notes and what he remembers about you are plain files, `~/Jarvis/Notes.md` and `~/Jarvis/Memory.md`, that you can read, change or delete; reminders and events go into Apple's own apps.
+Only what you ask him to look up: a city (Open-Meteo), a news topic (Google News), a question (Google News and Wikipedia, or Google News and Tavily if you add a key) or a song (YouTube). If you let him look at your GitHub, he asks GitHub for it through its own tool, `gh`. Messages go through your own WhatsApp or Messages app. Notes and what he remembers about you are plain files, `~/Jarvis/Notes.md` and `~/Jarvis/Memory.md`, that you can read, change or delete; reminders and events go into Apple's own apps.
 
 ## Set up
 
@@ -32,6 +33,8 @@ You need an Apple silicon Mac with macOS 26 or later, Xcode, about 8 GB of free 
 ```
 
 For better answers to questions about the world you can add a free [Tavily](https://app.tavily.com) key (1,000 searches a month, no card) with `./searchkey.sh`. Without it he reads Wikipedia and Google News.
+
+The first time he runs, he asks whether he may look at your GitHub. Say yes and GitHub's own page opens: paste the short code he shows and approve. He never sees your password. The sign-in GitHub gives its tool could also change things; Jarvis has no code that does, he only reads. Say "disconnect GitHub" to stop him, and `gh auth logout` to remove the sign-in itself.
 
 macOS asks for each permission the first time it is needed. WhatsApp, and any app he should click or type in, needs Accessibility: under "Choose Apps", pick only the apps you want him in.
 

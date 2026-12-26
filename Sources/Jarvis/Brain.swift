@@ -39,14 +39,16 @@ protocol Talker: Sendable {
 struct Turn: Sendable, Codable { var you: String, jarvis: String, at = Date(), meant: String? = nil }
 
 /// What he shows and what he says can differ: a list is read in full on screen, a title is spoken in Hindi script.
-struct Reply: Sendable { var shown: String, spoken: String, lang: Lang, asking = false, yesNo = false }
+struct Reply: Sendable { var shown: String, spoken: String, lang: Lang, asking = false, yesNo = false
+  /// What he keeps of it in mind instead of the words, when others wrote them (an issue's title) or they are nobody's business.
+  var kept: String? = nil }
 
 @MainActor final class Brain {
-  let talker: Talker, book: Notebook, planner: Planner, post: Post, hands: Hands, eyes: Eyes, now: () -> Date
+  let talker: Talker, book: Notebook, planner: Planner, post: Post, hands: Hands, eyes: Eyes, octo: Octo?, now: () -> Date
   let memory: Mind
   private var past: [Turn] { memory.fresh(now()) }
   /// A question he asked. The next thing you say answers it, or drops it.
-  private enum Open { case yes(() async throws -> (String, String)), time(String, Bool), title(Date, Bool), note, reminder, letter(Draft), send(Person, String, Bool), which([URL]), city(Bool), thing([Thing]), topic }
+  private enum Open { case yes(() async throws -> (String, String)), time(String, Bool), title(Date, Bool), note, reminder, letter(Draft), send(Person, String, Bool), which([URL]), city(Bool), thing([Thing]), topic, hub(HubAsk?, String?, Lang) }
   /// A message being put together over several turns. options: people he just offered.
   struct Draft { var person: Person?, text: String?, via = false, options: [Person] = [] }
   var names: [Person] = [] // the people he knows, kept from the last look
@@ -54,7 +56,7 @@ struct Reply: Sendable { var shown: String, spoken: String, lang: Lang, asking =
   private var open: (Open, Date)?
   var city: String? = UserDefaults.standard.string(forKey: "city") { didSet { UserDefaults.standard.set(city, forKey: "city") } } // yours, for the weather
 
-  init(talker: Talker, book: Notebook = Notebook(), planner: Planner, post: Post, hands: Hands, eyes: Eyes, memory: Mind? = nil, now: @escaping () -> Date = Date.init) { self.eyes = eyes; self.memory = memory ?? Mind(); self.hands = hands; self.post = post; self.talker = talker; self.book = book; self.planner = planner; self.now = now }
+  init(talker: Talker, book: Notebook = Notebook(), planner: Planner, post: Post, hands: Hands, eyes: Eyes, octo: Octo? = nil, memory: Mind? = nil, now: @escaping () -> Date = Date.init) { self.eyes = eyes; self.octo = octo; self.memory = memory ?? Mind(); self.hands = hands; self.post = post; self.talker = talker; self.book = book; self.planner = planner; self.now = now }
 
   /// What the words alone settle, before the model is asked.
   static func quick(_ text: String) -> String? {
@@ -78,7 +80,7 @@ struct Reply: Sendable { var shown: String, spoken: String, lang: Lang, asking =
   func answer(_ text: String) async -> Reply {
     let lang = language(of: text), r: Reply
     do { r = try await handle(text, lang) } catch { print("brain: \(error)"); r = sorry(error, lang) }
-    memory.heard(Turn(you: text, jarvis: r.spoken, at: now(), meant: meaning == text ? nil : meaning))
+    memory.heard(Turn(you: text, jarvis: r.kept ?? r.spoken, at: now(), meant: meaning == text ? nil : meaning))
     return r
   }
   private var today: String { let f = DateFormatter(); f.locale = Locale(identifier: "en_US_POSIX"); f.dateFormat = "EEEE d MMMM yyyy"; return f.string(from: now()) }
@@ -111,7 +113,9 @@ struct Reply: Sendable { var shown: String, spoken: String, lang: Lang, asking =
 
   private func handle(_ text: String, _ lang: Lang) async throws -> Reply {
     let waiting = open.flatMap { now().timeIntervalSince($0.1) < 120 ? $0.0 : nil }; open = nil
+    let link = lastLink; lastLink = nil
     if let waiting {
+      if case .hub = waiting, Self.isNo(text) { gitHubAllowed = false; return say(lang, "Okay, I'll stay out of it. Say \"connect GitHub\" if you change your mind.", "ठीक है, नहीं देखूँगा। मन बदले तो बोल, GitHub connect करो।") }
       if Self.isNo(text) { return say(lang, "Okay, leaving it.", "ठीक है, रहने देते हैं।") }
       switch waiting {
       case .yes(let act): if Self.isYes(text) { let (en, hi) = try await act(); return say(language(of: past.last?.you ?? text), en, hi) }
@@ -122,6 +126,7 @@ struct Reply: Sendable { var shown: String, spoken: String, lang: Lang, asking =
       case .which(let urls):
         let count = Self.ordinal(text, urls.count)
         if let u = count.flatMap({ urls.indices.contains($0) ? urls[$0] : nil }) ?? urls.first(where: { if case .one(let p) = pick(text, from: urls.map { Person(name: $0.deletingPathExtension().lastPathComponent) }) { $0.deletingPathExtension().lastPathComponent == p.name } else { false } }) ?? (Self.isYes(text) && urls.count == 1 ? urls[0] : nil) { return try await show(u, lang) }
+      case .hub(let what, let repo, let l): if Self.isYes(text) { gitHubAllowed = true; return try await gitHub(what, repo, l) }
       case .topic: return Self.quick(text) == "mac" ? try await act(Order.readAll(text)!, lang) : try await lookUp(Letter.clean(text), lang)
       case .thing(let some):
         if let n = Self.ordinal(text, some.count) { return try await click(some[n], lang) }
@@ -145,6 +150,17 @@ struct Reply: Sendable { var shown: String, spoken: String, lang: Lang, asking =
         if let m = text.firstMatch(of: #/(?i)^(?:no|nope|nahi|nahin|na|wait|change it|actually)?[, ]*(?:instead )?(?:say|write|make it|change it to|bolo|bol|likho|likh)\s+(?:that |ki )?(.+)$/#) { return await check(p, String(m.1), via, lang) }
       }
     }
+    if let link, now().timeIntervalSince(link.1) < 180, let m = text.wholeMatch(of: #/(?i)\W*(?:open|show|show me|kholo|khol do|dikhao)(?: (?:it|that|this|them|me|isko|ise|usko|the (?:issue|repo|pull request|commit|page)|on (?:the )?(?:site|github)|github))*(?: (?:in|on) (\w+))?\W*|\W*(?:isko|ise|usko|yeh) (?:kholo|khol do|dikhao|open karo)\W*/#) {
+      let apps = hands.apps(); var with: URL?; if let b = m.1, case .one(let p) = pick(Order.nicknames[b.lowercased()] ?? String(b), from: apps.keys.sorted().map { Person(name: $0) }) { with = apps[p.name] }
+      try await hands.open(URL(string: link.0)!, with: with); return say(lang, "It's open.", "खोल दिया।")
+    }
+    if text.contains(#/(?i)\b(?:connect|link|sign in to|login to|log in to)\b.*\bgit ?hub\b|\bgit ?hub\b.*\b(?:connect|jod|jodo|login)\b/#), !text.contains(#/(?i)\bdis/#) { return offerGitHub(nil, nil, lang) }
+    if text.contains(#/(?i)\b(?:disconnect|forget|stop (?:checking|looking at))\b.*\bgit ?hub\b/#) { gitHubAllowed = false; hub = nil; repoNames = []; return say(lang, "Done, I won't look at your GitHub any more.", "ठीक है, अब तेरा GitHub नहीं देखूँगा।") }
+    if octo != nil, !["message", "note", "remind", "change"].contains(Self.quick(text) ?? "") {
+      if let g = HubAsk.read(text, repoNames) { return try await gitHub(g.what, g.repo, lang) }
+      if let w = lastHub, let m = text.wholeMatch(of: #/(?i)\W*(?:and|aur|what about|how about) (?:the |on |in )?([\w.\/ -]{2,40}?)(?: (?:ka|ki|ke|repo|repository))*\W*/#), case .one(let p) = pick(String(m.1), from: repoNames.map { Person(name: $0) }) { return try await gitHub(w, p.name, lang) }
+    }
+    lastHub = nil
     let talker = talker, before = past, quick = Self.quick(text), wasLookUp = lookedUp; worthIt = false; lookedUp = false; meaning = text
     if quick == "mac" { return try await act(Order.readAll(text)!, lang) }
     var want = quick ?? "chat", meant: Grasp.Meaning?, whole = text
@@ -169,6 +185,7 @@ struct Reply: Sendable { var shown: String, spoken: String, lang: Lang, asking =
       // Your own notes come first when one is about it ("mera rent kitna hai"); the rest of the world is looked up.
       case .lookUp: if mine, !Notebook.matching(text, in: book.notes + memory.facts).isEmpty { want = "recall" } else { return try await lookUp(whole, lang) }
       case .sum(let sum): if let n = Web.sum(sum) { return say(lang, "That's \(n).", "\(n) होता है।") }
+      case .hub(let what, let repo): if octo != nil { return try await gitHub(what, repo, lang) }; want = "chat"
       case .job(let kind): if kind == "recall", !mine, Grasp.asksFact(whole) { return try await lookUp(whole, lang) }; want = kind
       case .talk: break
       case .unclear: if Grasp.asksFact(whole) { return try await lookUp(whole, lang) }
@@ -377,6 +394,61 @@ struct Reply: Sendable { var shown: String, spoken: String, lang: Lang, asking =
 
   /// For tests: which order this would be, without doing it.
   func order(_ text: String) async -> Order? { if let q = Order.readAll(text) { return q.first }; if case .order(let o) = Grasp.read(await talker.grasp(Letter.clean(text)), of: Letter.clean(text)) { return o }; return nil }
+
+  // MARK: GitHub
+
+  var gitHubAllowed: Bool? { didSet { remember(gitHubAllowed) } } // your answer to his question; nil: not asked yet
+  var remember: (Bool?) -> Void = { _ in }
+  private(set) var repoNames: [String] = []
+  private var hub: (Hub, Date)?, lastHub: HubAsk?, lastLink: (String, Date)?
+  /// Something he says later on his own: that the sign-in worked.
+  var later: (Reply) -> Void = { _ in }
+
+  func offerGitHub(_ what: HubAsk?, _ repo: String?, _ lang: Lang) -> Reply {
+    open = (.hub(what, repo, lang), now().addingTimeInterval(86400)) // this one may wait
+    var r = say(lang, "Can I look at your GitHub? I only read, never change.", "तेरा GitHub देख लूँ? सिर्फ़ पढ़ूँगा, कुछ बदलूँगा नहीं।", asking: true); r.yesNo = true; return r
+  }
+  private func look() async throws -> Hub {
+    if let hub, now().timeIntervalSince(hub.1) < 60 { return hub.0 }
+    let h = try await octo!.everything(); hub = (h, now()); repoNames = h.viewer.repositories.nodes.map(\.name); return h
+  }
+  /// Their names, so that he hears them right.
+  func learnRepos() async { if gitHubAllowed == true, await octo?.signedIn() == true { _ = try? await look() } }
+
+  private func gitHub(_ what: HubAsk?, _ repo: String?, _ lang: Lang) async throws -> Reply {
+    guard let octo else { throw Cannot(en: "GitHub isn't there.", hi: "GitHub नहीं है।") }
+    guard gitHubAllowed == true else { return offerGitHub(what, repo, lang) }
+    switch await octo.signedIn() {
+    case nil: throw Cannot(en: "GitHub's tool isn't on this Mac. Run setup.sh in Jarvis's folder once.", hi: "GitHub का tool इस Mac पर नहीं है। Jarvis के folder में setup.sh एक बार चला दे।")
+    case false?: return await signIn(lang)
+    default: break
+    }
+    guard let what else { let h = try await look(); return say(lang, "Connected as \(h.viewer.login). Ask me what's new on your GitHub.", "\(h.viewer.login) से जुड़ गया। अब पूछ, GitHub पर क्या चल रहा है।") }
+    looking(lang); let all = try await look(), told: Hub.Told
+    if let repo {
+      let full: String
+      if repo.contains("/") { full = repo } else {
+        switch pick(repo, from: repoNames.map { Person(name: $0) }) {
+        case .one(let p): full = all.viewer.repositories.nodes.first { $0.name == p.name }!.nameWithOwner
+        case .many(let n): return Reply(shown: (lang == .english ? "Which one? Say its name:\n" : "Kaunsa? Naam bol:\n") + n.prefix(5).joined(separator: "\n"), spoken: lang == .english ? "Which one?" : "कौनसा वाला?", lang: lang, kept: "(asked which repository)")
+        case .none: return Reply(shown: lang == .english ? "You have no repository called \"\(repo)\"." : "\"\(repo)\" naam ki repository nahi mili.", spoken: lang == .english ? "I can't find that repository." : "वो repository नहीं मिली।", lang: lang)
+        }
+      }
+      told = Hub.tell(try await octo.repo(full), what, lang, now: now())
+    } else { told = all.tell(what, lang, now: now()) }
+    lastHub = what; lastLink = (told.link, now())
+    return Reply(shown: told.shown, spoken: told.spoken, lang: lang, kept: "(told them about their GitHub: \(what.rawValue)\(repo.map { " of " + $0 } ?? ""))")
+  }
+  /// GitHub's own sign-in: a short code, typed by you on GitHub's own page.
+  private func signIn(_ lang: Lang) async -> Reply {
+    let code: String? = await withCheckedContinuation { c in
+      var told = false; func once(_ s: String?) { if !told { told = true; c.resume(returning: s) } }
+      Task { let ok = await octo!.signIn { once($0) }; once(nil); if ok { await learnRepos(); later(say(lang, "GitHub is connected. Ask me what's new there.", "GitHub जुड़ गया। अब पूछ, वहाँ क्या चल रहा है।")) } }
+    }
+    guard let code else { return say(lang, "The sign-in didn't start. Check the internet and say \"connect GitHub\".", "Sign in शुरू नहीं हुआ। Internet देख ले और बोल, GitHub connect करो।") }
+    try? await hands.open(URL(string: "https://github.com/login/device")!)
+    return Reply(shown: lang == .english ? "\(code)\nIt's copied. Paste it on the page I opened, then approve." : "\(code)\nCopy ho gaya. Jo page khola hai wahan paste kar, phir approve kar.", spoken: lang == .english ? "Paste the code on the page I opened, then approve it." : "जो page खोला है, वहाँ code paste कर और approve कर।", lang: lang, asking: true, kept: "(started the GitHub sign-in)")
+  }
 
   /// Set when you call him or close him: whatever he was doing in an app ends before the next move.
   var halted = false

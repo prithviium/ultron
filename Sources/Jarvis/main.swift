@@ -27,7 +27,7 @@ import SwiftUI
   @ObservationIgnored private let post = MacPost()
   @ObservationIgnored private let hands = MacHands()
   @ObservationIgnored private let eyes = MacEyes()
-  @ObservationIgnored private lazy var brain = Brain(talker: talker, planner: planner, post: post, hands: hands, eyes: eyes, memory: .real())
+  @ObservationIgnored private lazy var brain = Brain(talker: talker, planner: planner, post: post, hands: hands, eyes: eyes, octo: MacOcto(hands), memory: .real())
   @ObservationIgnored private var placed = false
   @ObservationIgnored private var leaving: Task<Void, Never>?
   @ObservationIgnored private var watching: Task<Void, Never>?
@@ -51,8 +51,12 @@ import SwiftUI
     }
     eyes.letGo = { [weak self] in self?.panel.orderOut(nil); self?.panel.orderFrontRegardless() }
     post.letGo = { [weak self] in self?.panel.orderOut(nil); self?.panel.orderFrontRegardless() }
-    Task { _ = try? await ear.prepare(); ear.people = Order.known + hands.spoken() + (await post.names()); brain.names = post.known }
+    Task { _ = try? await ear.prepare(); ear.people = Order.known + brain.repoNames + hands.spoken() + (await post.names()); brain.names = post.known }
     brain.looking = { [weak self] lang in self?.heard = lang == .english ? "Looking it up…" : "Ruk, dekh raha hoon…" }
+    brain.later = { [weak self] r in guard let self else { return }; turn += 1; let mine = turn; heard = ""; said = r.shown; yesNo = false; be(.speaking); show(keys: false); Task { if Self.mayTalk { await self.voice.say(r.spoken, r.lang) }; if self.turn == mine { self.mood = .waiting; self.leaveSoon(4) } } }
+    brain.gitHubAllowed = UserDefaults.standard.object(forKey: "gitHub") as? Bool; brain.remember = { UserDefaults.standard.set($0, forKey: "gitHub") }
+    Task { await brain.learnRepos() }
+    if brain.gitHubAllowed == nil { Task { try? await Task.sleep(for: .seconds(2)); let r = brain.offerGitHub(nil, nil, .english); if turn == 0 { heard = ""; said = r.shown; yesNo = true; be(.asking); show(keys: false) } } } // once, the first time he runs
     watch()
     if !Shortcut.register() { said = "Another app already uses Option+Space, so use the menu bar icon to call me."; show() }
   }
@@ -113,7 +117,7 @@ import SwiftUI
     Task { await talker.warm(); await talker.getReady(lastLang) }; Task { try? await ear.hear.load() }; voice.warm() // all of it while you speak
     Task {
       do {
-        let text = try await ear.listen(open: { self.opening = false; if self.turn == mine { self.be(.listening) } else { self.ear.stop() } }, level: { self.level = $0 }, heard: { if self.turn == mine { self.heard = $0 } }, complete: { Order.readAll($0) != nil || Brain.isYes($0) || Brain.isNo($0) }, early: { t in if self.turn == mine, Brain.quick(t) == nil { Task { _ = await self.talker.grasp(Letter.clean(t)) } } })
+        let text = try await ear.listen(open: { self.opening = false; if self.turn == mine { self.be(.listening) } else { self.ear.stop() } }, level: { self.level = $0 }, heard: { if self.turn == mine { self.heard = $0 } }, complete: { Order.readAll($0) != nil || HubAsk.read($0, self.brain.repoNames) != nil || Brain.isYes($0) || Brain.isNo($0) }, early: { t in if self.turn == mine, Brain.quick(t) == nil, HubAsk.read(t, self.brain.repoNames) == nil { Task { _ = await self.talker.grasp(Letter.clean(t)) } } })
         opening = false; guard turn == mine else { return }
         if text.isEmpty { typed.isEmpty ? dismiss() : be(.waiting) } else { await respond(text, aloud: true) }
       } catch {
@@ -146,7 +150,7 @@ import SwiftUI
     heard = text; said = reply.shown; yesNo = reply.yesNo; be(reply.asking ? .asking : .speaking)
     if aloud { await voice.say(reply.spoken, reply.lang) } else if !reply.asking { try? await Task.sleep(for: .seconds(1.3)) }
     if turn == mine, !reply.asking { mood = .waiting; leaveSoon() }
-    if turn == mine { await brain.reflect(on: text); ear.people = Order.known + hands.spoken() + (await post.names()); brain.names = post.known } // for next time, never while you are about to speak
+    if turn == mine { await brain.reflect(on: text); ear.people = Order.known + brain.repoNames + hands.spoken() + (await post.names()); brain.names = post.known } // for next time, never while you are about to speak
   }
   func choose(_ yes: Bool) {
     turn += 1; voice.stop(); yesNo = false; Task { await respond(yes ? "haan" : "nahi", aloud: false) }
