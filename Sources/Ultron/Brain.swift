@@ -604,11 +604,12 @@ struct Reply: Sendable { var shown: String, spoken: String, lang: Lang, asking =
     }, Reply(shown: lang == .english ? "\(what) in \(app)?" : "\(app) mein \(what) karoon?", spoken: lang == .english ? "\(what)?" : "\(what) करूँ?", lang: lang, asking: true, yesNo: true))
   }
   private func click(_ t: Thing, _ lang: Lang) async throws -> Reply {
-    if Steps.isRisky(t, in: eyes.front()) { return confirm("Click \"\(t.label)\"", lang) { [eyes] in try await eyes.click(t) } }
+    if Steps.isRisky(t, in: eyes.front()) { eyes.point(t); return confirm("Click \"\(t.label)\"", lang) { [eyes] in try await eyes.click(t) } }
     try await eyes.click(t); return Reply(shown: lang == .english ? "Clicked \(t.label)." : "\(t.label) daba diya.", spoken: lang == .english ? "Clicked." : "दबा दिया।", lang: lang)
   }
   /// What is called so, or, when nothing is, what the model takes it for.
   private func look(for what: String, _ lang: Lang) async throws -> Steps.Match {
+    if !Steps.isClosed(eyes.front()), let t = await eyes.spot(what) { return .one(t) }
     let all = try await screen(lang), hit = Steps.find(what, in: all); if hit != .none { return hit }
     let some = Steps.choices(all, for: what), n = some.isEmpty ? nil : await talker.choose(what, of: some.map { $0.menu ? "\($0.label) (\($0.value))" : $0.label })
     return n.map { Steps.akin(what, some[$0].label) ? .one(some[$0]) : .guess(some[$0]) } ?? .none
@@ -690,6 +691,12 @@ struct Reply: Sendable { var shown: String, spoken: String, lang: Lang, asking =
       case .many(let t):
         let few = Array(t.prefix(5))
         return ask(.thing(few), Reply(shown: (lang == .english ? "Which one?\n" : "Kaunsa?\n") + few.enumerated().map { "\($0.offset + 1). \($0.element.label) (\($0.element.menu ? $0.element.value : $0.element.kind))" }.joined(separator: "\n"), spoken: lang == .english ? "Which one?" : "कौनसा वाला?", lang: lang, asking: true))
+      case .none: return Reply(shown: lang == .english ? "I don't see \"\(what)\" in \(eyes.front())." : "\(eyes.front()) mein \"\(what)\" nahi dikh raha.", spoken: lang == .english ? "I don't see that here." : "वो यहाँ नहीं दिख रहा।", lang: lang)
+      }
+    case .point(let what):
+      switch try await look(for: what, lang) {
+      case .one(let t), .guess(let t): eyes.point(t); return Reply(shown: lang == .english ? "There: \(t.label)." : "Yeh raha: \(t.label).", spoken: lang == .english ? "Right there." : "यह रहा।", lang: lang)
+      case .many(let t): eyes.point(t[0]); return Reply(shown: (lang == .english ? "I see \(t.count), this is the first: " : "\(t.count) dikh rahe hain, yeh pehla: ") + t[0].label, spoken: lang == .english ? "This is the first one." : "यह पहला वाला है।", lang: lang)
       case .none: return Reply(shown: lang == .english ? "I don't see \"\(what)\" in \(eyes.front())." : "\(eyes.front()) mein \"\(what)\" nahi dikh raha.", spoken: lang == .english ? "I don't see that here." : "वो यहाँ नहीं दिख रहा।", lang: lang)
       }
     case .type(let text, let into):

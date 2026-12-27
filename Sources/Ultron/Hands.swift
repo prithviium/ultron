@@ -25,6 +25,8 @@ struct Cannot: Error { let en: String, hi: String }
 }
 
 @MainActor final class MacHands: Hands {
+  /// For Wukong: which page he opened, and that he changed something on the Mac.
+  var opened: (URL) -> Void = { _ in }, turned: () -> Void = {}
   private static func function<T>(_ path: String, _ name: String, _: T.Type) -> T? { dlopen(path, RTLD_LAZY).flatMap { dlsym($0, name) }.map { unsafeBitCast($0, to: T.self) } }
   private static let display = "/System/Library/PrivateFrameworks/DisplayServices.framework/DisplayServices", sky = "/System/Library/PrivateFrameworks/SkyLight.framework/SkyLight"
 
@@ -43,13 +45,13 @@ struct Cannot: Error { let en: String, hi: String }
   func running() -> [String] { visible.map(name) }
 
   func open(_ url: URL) async throws {
-    guard url.pathExtension == "app" else { if !NSWorkspace.shared.open(url) { throw Cannot(en: "The Mac wouldn't open that.", hi: "Mac ने वो खोला नहीं।") }; return }
+    guard url.pathExtension == "app" else { if !NSWorkspace.shared.open(url) { throw Cannot(en: "The Mac wouldn't open that.", hi: "Mac ने वो खोला नहीं।") }; opened(url); return }
     let how = NSWorkspace.OpenConfiguration(); how.activates = true
     _ = try await NSWorkspace.shared.openApplication(at: Self.copy(url), configuration: how)
   }
   func open(_ url: URL, with app: URL?) async throws {
     guard let app else { return try await open(url) }
-    let how = NSWorkspace.OpenConfiguration(); how.activates = true; _ = try await NSWorkspace.shared.open([url], withApplicationAt: app, configuration: how)
+    let how = NSWorkspace.OpenConfiguration(); how.activates = true; _ = try await NSWorkspace.shared.open([url], withApplicationAt: app, configuration: how); opened(url)
   }
   /// The same app can be installed twice (WhatsApp and WhatsApp 2): take the one that is running, else the one used last.
   static func copy(_ url: URL) -> URL {
@@ -68,6 +70,7 @@ struct Cannot: Error { let en: String, hi: String }
   }
 
   func turn(_ o: Order) async throws -> Int {
+    switch o { case .volume, .mute, .brightness, .wifi, .bluetooth, .battery: turned(); default: break }
     switch o {
     case .volume(let l): let now = try sound(kAudioHardwareServiceDeviceProperty_VirtualMainVolume, Float32(0)); let to = Self.level(l, Double(now)); _ = try sound(kAudioHardwareServiceDeviceProperty_VirtualMainVolume, Float32(0), set: Float32(to)); if to > 0 { _ = try? sound(kAudioDevicePropertyMute, UInt32(0), set: 0) }; return Int((to * 100).rounded())
     case .mute(let on): _ = try sound(kAudioDevicePropertyMute, UInt32(0), set: on ? 1 : 0)

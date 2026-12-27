@@ -9,7 +9,10 @@ enum Order: Equatable {
   case volume(Level), mute(Bool), brightness(Level), dark(Bool), wifi(Bool), bluetooth(Bool), media(Media), screenshot
   case lock, sleep, restart, shutDown, battery, time, date
   case browse(String?, in: String?), shop(String, at: String, in: String?), search(String, youTube: Bool), play(String), weather(String?, tomorrow: Bool), news(String?)
-  case click(String), type(String, into: String?), press(String), scroll(down: Bool), steps(app: String?, goal: String)
+  case click(String), type(String, into: String?), press(String), scroll(down: Bool), steps(app: String?, goal: String), point(String)
+
+  /// One of a list on a page: "the second video", "pehla result".
+  static var listed: Regex<Substring> { #/(?i)\b(?:first|second|third|fourth|fifth|last|pehl[aie]|d(?:oo|u)sr[aie]|teesr[aie]|chauth[aie]|[1-5](?:st|nd|rd|th)?) (?:video|result|link|one|wal[aie])\b/# }
 
   /// "open Notes and turn the volume down" is two orders, but only when every part is one: "play rock and roll" stays whole.
   static func readAll(_ said: String) -> [Order]? {
@@ -31,6 +34,7 @@ enum Order: Equatable {
     func made(_ what: String, _ app: String) -> Order? {
       let name = app.lowercased(), what = what.replacing(#/(?i)^(?:for|about) |\s+ko$/#, with: "")
       let it = what.isEmpty || what.wholeMatch(of: #/(?i)(?:it|this|that|them|isko|ise|isse|usko|use|yeh|ye|woh|the answer|that one)/#) != nil
+      if let m = what.wholeMatch(of: #/(?i)(.+?) (?:on|in) (?:the )?youtube/#) { return .shop(String(m.1), at: "youtube", in: ["browser", "web browser", "internet", "google"].contains(name) ? nil : name) } // "search DS unit 1 on YouTube in Safari"
       return .browse(it ? nil : what, in: ["browser", "web browser", "internet", "google"].contains(name) ? nil : name)
     }
     // "open it on YouTube", "play that on YouTube in Safari": "it" is what was just searched for.
@@ -100,6 +104,8 @@ enum Order: Equatable {
     }
 
     // Inside the app in front.
+    if let g = groups("(?:point|pointing)(?: your staff)?(?: at| to| towards?)?(?: the)? (.+)") ?? groups("(?:show me |tell me )?where(?:'s| is| are) (?:the )?(.+? (?:button|field|tab|video|bar|icon|link|menu))(?: is)?") ?? groups("show me (?:the )?(.+? (?:button|field|tab|video|bar|icon|link))") ?? groups("(.+?) (?:ki taraf|ki or|pe|par|ko)? ?(?:point|ishara|ishaara) (?:kar|karo|kar do|kar de)") ?? groups("(.+? (?:button|field|tab|video|bar|icon|link)) (?:kahan|kaha|kidhar) (?:hai|h)(?: dikha(?:o| do| de)?)?") { return .point(g[0]) }
+    if low.contains(listed), let g = groups("(?:open|play|click|choose|select)(?: on)? (?:the )?(.+? (?:video|result|link))") ?? groups("(.+? (?:video|result|link|wala|wali)) (?:khol|chala|laga|play|open)(?:o| do| de| kar| karo| kar do| kar de)?") { return .click(g[0]) }
     if let g = groups("(?:click|tap|double click)(?: on)? (.+)") ?? groups("(.+?) (?:pe |par |ko )?(?:click|tap|daba|dabao|daba do|daba de)(?: \(kar))?"), !asksHow { return Keys.read(g[0]) != nil && !low.contains("click") ? .press(g[0]) : .click(g[0]) }
     if let g = groups("(?:press|hit)(?: the)? (.+)") { return Keys.read(g[0]) != nil ? .press(g[0]) : .click(g[0]) }
     if let g = groups("type (?:out )?(.+?)(?: (?:in|into) the (.+?)(?: (?:field|box|bar))?)?") { return .type(g[0], into: g.count > 1 ? g[1] : nil) }

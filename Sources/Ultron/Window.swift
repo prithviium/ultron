@@ -12,12 +12,14 @@ struct FloorView: View {
   @Bindable var j: Ultron
   @FocusState private var typing: Bool
   static let side = 164.0
+  /// With Wukong on the screen he is the face, and this is only what he says.
+  private var bare: Bool { j.wukong != nil }
   private var words: Bool { !j.said.isEmpty }
   /// The small line: what he hears as you say it (the end of it, that is what is new), or what he is doing.
   private var hint: String { j.heard.isEmpty || words ? (j.mood == .listening ? "Listening" : "Type here") : j.heard.count > 26 ? "…" + j.heard.suffix(25) : j.heard }
   var body: some View {
     VStack(spacing: 5) {
-      Kolam(mood: j.mood, level: j.level, seed: j.seed, since: j.since).frame(height: words ? 44 : 118)
+      if !bare { Kolam(mood: j.mood, level: j.level, seed: j.seed, since: j.since).frame(height: words ? 44 : 118) }
       if words {
         ViewThatFits(in: .vertical) { lines; ScrollView(showsIndicators: false) { lines } }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
       }
@@ -27,7 +29,7 @@ struct FloorView: View {
         .onSubmit { j.sendTyped() }.onChange(of: j.typed) { _, now in if !now.isEmpty { j.stopListening(); j.stay() } }
         .accessibilityLabel("Message to Ultron")
     }
-    .padding(10).frame(width: Self.side, height: Self.side).background(LinearGradient(colors: [.ember, .floor], startPoint: .topLeading, endPoint: .bottomTrailing), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+    .padding(10).frame(width: bare ? 200 : Self.side, height: bare ? (words ? 112 : 36) : Self.side).background(LinearGradient(colors: [.ember, .floor], startPoint: .topLeading, endPoint: .bottomTrailing), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
     .onHover { $0 ? j.stay() : j.leaveSoon() }
     .onAppear { typing = true }
   }

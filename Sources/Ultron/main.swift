@@ -7,7 +7,8 @@ import EventKit
 import SwiftUI
 
 @MainActor @Observable final class Ultron: NSObject, NSApplicationDelegate, NSWindowDelegate {
-  var mood = Mood.waiting
+  var mood = Mood.waiting { didSet { wukong?.mood = mood } }
+  private(set) var wukong: Wukong?
   var level = 0.0
   var seed = Int.random(in: 0..<42)
   var since = Date()
@@ -42,10 +43,14 @@ import SwiftUI
     item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
     item.button?.image = NSImage(systemSymbolName: "circle.grid.3x3", accessibilityDescription: "Ultron")
     let menu = NSMenu()
+    let live = NSMenuItem(title: "Wukong on the screen", action: #selector(toggleWukong), keyEquivalent: ""); live.target = self; live.state = wantsWukong ? .on : .off
     menu.addItem(withTitle: "Talk to Ultron (Option+Space)", action: #selector(call), keyEquivalent: "").target = self
-    menu.addItem(.separator()); menu.addItem(withTitle: "Quit Ultron", action: #selector(NSApplication.terminate), keyEquivalent: "q")
+    menu.addItem(live); menu.addItem(.separator()); menu.addItem(withTitle: "Quit Ultron", action: #selector(NSApplication.terminate), keyEquivalent: "q")
     item.menu = menu
     Shortcut.onPress = { [weak self] in self?.call() }
+    hands.opened = { [weak self] u in if u.scheme?.hasPrefix("http") == true { self?.wukong?.visit(u) } }; hands.turned = { [weak self] in self?.wukong?.showCorner() }
+    eyes.pointed = { [weak self] s, t in self?.wukong?.show(s, t) }
+    if wantsWukong { wake() }
     for (center, name) in [(NotificationCenter.default, Notification.Name.EKEventStoreChanged), (NSWorkspace.shared.notificationCenter, NSWorkspace.didWakeNotification)] {
       center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.watch() } }
     }
@@ -61,6 +66,8 @@ import SwiftUI
     let d = UserDefaults.standard; brain.seen = Set(d.stringArray(forKey: "guardSeen") ?? []); brain.watching = d.bool(forKey: "guardOn"); brain.keepWatch = { d.set($0, forKey: "guardOn"); d.set(Array($1), forKey: "guardSeen") }
     Task { while true { try? await Task.sleep(for: .seconds(900)); if brain.watching, mood == .waiting, Date().timeIntervalSince(d.object(forKey: "guardLast") as? Date ?? .distantPast) > 86400 { d.set(Date(), forKey: "guardLast"); await brain.patrol(lastLang) } } }
     if brain.gitHubAllowed == nil { Task { try? await Task.sleep(for: .seconds(2)); let r = brain.offerGitHub(nil, nil, .english); if turn == 0 { heard = ""; said = r.shown; yesNo = true; be(.asking); show(keys: false) } } } // once, the first time he runs
+    let asked = CommandLine.arguments.drop { $0 != "--say" }.dropFirst() // for trying him out: each line typed for real, eleven seconds apart
+    if !asked.isEmpty { Task { for t in asked { try? await Task.sleep(for: .seconds(t == asked.first ? 5 : 11)); show(keys: false); typed = t; sendTyped(); for _ in 0..<5 { try? await Task.sleep(for: .seconds(2)); print("\(t) | \(mood) | \(said) | \(wukong?.status ?? "")") } } } }
     watch()
     if !Shortcut.register() { said = "Another app already uses Option+Space, so use the menu bar icon to call me."; show() }
   }
@@ -115,9 +122,30 @@ import SwiftUI
   /// keys: whether it takes the keyboard. A reminder must not: you may be typing somewhere else.
   private func show(keys: Bool = true) {
     defer { panel.orderFrontRegardless(); if keys { panel.makeKey() } }
+    if let wukong { wukong.talking = true; return follow() }
     guard !placed, let s = NSScreen.main?.visibleFrame else { return } // after that it stays where you drag it
     placed = true
     panel.layoutIfNeeded(); panel.setFrameTopLeftPoint(NSPoint(x: s.maxX - FloorView.side - 12, y: s.maxY - 8))
+  }
+
+  // MARK: Wukong
+  private var wantsWukong: Bool { UserDefaults.standard.object(forKey: "wukong") as? Bool ?? true }
+  private func wake() {
+    wukong = Wukong(Wukong.shelf); wukong?.lang = { [weak self] in self?.lastLang ?? .hinglish }; wukong?.onCall = { [weak self] in self?.call() }; wukong?.onMove = { [weak self] in self?.follow() }
+    panel.isMovableByWindowBackground = wukong == nil
+  }
+  @objc private func toggleWukong(_ i: NSMenuItem) {
+    let on = !wantsWukong; UserDefaults.standard.set(on, forKey: "wukong"); i.state = on ? .on : .off; dismiss(); placed = false
+    if on { wake() } else { wukong?.leave(); wukong = nil; panel.isMovableByWindowBackground = true }
+  }
+  /// What he says stays with him: over his head, or on his free side while he points or when there is no room above.
+  private func follow() {
+    guard let wukong, wukong.talking else { return }
+    let f = wukong.feet, z = panel.frame.size, s = (NSScreen.screens.first { $0.frame.contains(f) } ?? NSScreen.main)?.visibleFrame ?? .zero
+    var o = CGPoint(x: f.x - z.width / 2, y: f.y + 126)
+    if let side = wukong.pointing ?? (o.y + z.height > s.maxY ? (f.x < s.midX ? 1 : -1) : nil) { o = CGPoint(x: side > 0 ? f.x + 52 : f.x - 52 - z.width, y: f.y + 8) }
+    if o.x + z.width > s.maxX || o.x < s.minX, wukong.pointing != nil { o = CGPoint(x: f.x - z.width / 2, y: f.y - z.height - 22) } // no room beside him: below his cloud
+    panel.setFrameOrigin(CGPoint(x: min(s.maxX - z.width - 6, max(s.minX + 6, o.x)), y: min(s.maxY - z.height - 4, max(s.minY + 4, o.y))))
   }
 
   /// The shortcut: call him; press again to finish talking, or to interrupt him and talk.
@@ -153,7 +181,7 @@ import SwiftUI
     leaving = Task { try? await Task.sleep(for: .seconds(5 + extra + Double(said.count) / 22)); if !Task.isCancelled, mood == .waiting { dismiss() } }
   }
   func stay() { leaving?.cancel() }
-  func dismiss() { brain.interrupt(closing: true); stay(); turn += 1; ear.stop(); voice.stop(); be(.waiting); panel.orderOut(nil) }
+  func dismiss() { brain.interrupt(closing: true); stay(); turn += 1; ear.stop(); voice.stop(); be(.waiting); panel.orderOut(nil); wukong?.talking = false }
 
   private func respond(_ text: String, aloud: Bool) async {
     let mine = turn; heard = text; said = ""; yesNo = false; seed += 1; be(.working)

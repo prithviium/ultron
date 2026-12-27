@@ -13,10 +13,25 @@ struct Thing: Sendable, Equatable { let id: Int, kind: String, label: String, va
   func type(_ text: String, into: Thing?) async throws
   func press(_ keys: String) async throws
   func scroll(down: Bool) async throws
+  /// "the address bar", "the second video": places a name alone does not find.
+  func spot(_ what: String) async -> Thing?
+  func point(_ t: Thing)
 }
+extension Eyes { func spot(_ what: String) async -> Thing? { nil }; func point(_ t: Thing) {} }
 
 @MainActor final class MacEyes: Eyes {
   var letGo: @MainActor () -> Void = {}
+  /// For Wukong: where on the screen something happens now.
+  var pointed: @MainActor (Sight.Spot, Double) -> Void = { _, _ in }
+  func point(_ t: Thing) { if !t.menu, let e = seen[t.id] { pointed(.init(name: t.label, element: e), 8) } }
+  func spot(_ what: String) async -> Thing? {
+    guard let pid = app?.processIdentifier, Sight.isBrowser(app) else { return nil }
+    func keep(_ e: AXUIElement, _ kind: String, _ name: String) -> Thing { let t = Thing(id: 100_000 + seen.count, kind: kind, label: String(name.prefix(80)), value: "", menu: false); seen[t.id] = e; return t }
+    if what.contains(#/(?i)\b(?:address|url|link) ?(?:bar|field)?$|\b(?:address|url) bar\b/#), !what.contains(#/(?i)first|second|third|pehl|d(?:oo|u)sr|teesr/#) { return await Task.detached { Sight.address(pid)?.element }.value.map { keep($0, "field", "address bar") } }
+    guard what.contains(Order.listed) else { return nil }
+    let all = await Task.detached { Sight.results(pid, for: nil) }.value
+    return Brain.ordinal(what, all.count).map { keep(all[$0].spot, "link", all[$0].title) }
+  }
   private var seen: [Int: AXUIElement] = [:], last: [Thing] = []
   private var app: NSRunningApplication? { NSWorkspace.shared.frontmostApplication }
   func page() -> String {
@@ -94,7 +109,7 @@ struct Thing: Sendable, Equatable { let id: Int, kind: String, label: String, va
 
   func click(_ t: Thing) async throws {
     guard let e = seen[t.id] else { throw Cannot(en: "That's gone from the screen.", hi: "वो अब screen पर नहीं है।") }
-    letGo()
+    if !t.menu { pointed(.init(name: t.label, element: e), 2.5) }; letGo()
     var acts: CFArray?; AXUIElementCopyActionNames(e, &acts); let can = (acts as? [String]) ?? []
     for a in ["AXPress", "AXPick", "AXConfirm"] where can.contains(a) { let r = AXUIElementPerformAction(e, a as CFString); if r == .success || r == .cannotComplete { try await Task.sleep(for: .milliseconds(350)); return } } // cannotComplete: it opened something and is still busy with it
     if t.kind == "field", AXUIElementSetAttributeValue(e, "AXFocused" as CFString, true as CFTypeRef) == .success { return }
@@ -107,7 +122,7 @@ struct Thing: Sendable, Equatable { let id: Int, kind: String, label: String, va
   /// Types where the cursor is, or in the field given, and looks whether it arrived.
   func type(_ text: String, into t: Thing?) async throws {
     guard let pid = app?.processIdentifier else { return }
-    letGo(); try await Task.sleep(for: .milliseconds(120))
+    if let t, let e = seen[t.id] { pointed(.init(name: t.label, element: e), 4) }; letGo(); try await Task.sleep(for: .milliseconds(120))
     let root = AXUIElementCreateApplication(pid)
     if let t, let e = seen[t.id] { AXUIElementSetAttributeValue(e, "AXFocused" as CFString, true as CFTypeRef); try await Task.sleep(for: .milliseconds(150)) }
     // No cursor anywhere: the biggest field is where one writes.

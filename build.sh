@@ -8,6 +8,7 @@ APP=build/Ultron.app BIN=.build/arm64-apple-macosx/release
 rm -rf "$APP"; mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Frameworks" "$APP/Contents/Resources"
 cp "$BIN/Ultron" "$APP/Contents/MacOS/"; cp Info.plist "$APP/Contents/"
 cp vendor/onnxruntime/lib/libonnxruntime.1.dylib "$APP/Contents/Frameworks/"
+cp -R Wukong "$APP/Contents/Resources/"
 cp vendor/mlx/mlx.metallib "$APP/Contents/Resources/"; ln -s ../Resources/mlx.metallib "$APP/Contents/MacOS/mlx.metallib"
 # certificate.sh's certificate when there is one: then macOS sees every build as the same app. Without it, permissions are asked for again.
 S="$HOME/Library/Application Support/Jarvis/signing" ID=(-)

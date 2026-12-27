@@ -1,5 +1,5 @@
 #!/bin/bash
-# Optional: lets Ultron think with a much bigger open model (gpt-oss 120B) on Groq's free servers, for chat and questions about the world.
+# Optional: lets Ultron think with much bigger open models (gpt-oss 120B, then Qwen 3.8 27B) on Groq's free servers, for chat and questions about the world.
 # Free key, no card: https://console.groq.com. It is never shown, and is kept in a file only you can read.
 #   ./groqkey.sh              paste a key
 #   ./groqkey.sh path/to/.env take GROQ_API_KEY from that file

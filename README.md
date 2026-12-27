@@ -2,7 +2,18 @@
 
 A small, free voice assistant for the Mac that talks like a close friend, in English, Hindi and Hinglish. It hears, thinks and speaks on your Mac: no account, no API key, no cloud AI. If you want him smarter, you can add a free key for a bigger model (below).
 
-Press **Option+Space**, talk, and he answers in a small square in the corner. The microphone is open only after you press the key. You can also type.
+Press **Option+Space**, talk, and he answers beside Wukong, the small Monkey King on your screen. The microphone is open only after you press the key. You can also type.
+
+## Wukong
+
+Ultron has a body: a small Sun Wukong, the Monkey King, who lives on your screen.
+
+- **When there is nothing to do** he sleeps, so he costs very little. He is gone while a film or game fills the screen
+- **Grab him**, carry him, throw him. Click to pat him, double-click to talk
+- **When you ask something** he wakes up, listens, works, and says it beside him
+- **He points** with his staff, the only time he jumps across the screen: at the link when he opens a page, then at the first two results ("search DS unit 1 on YouTube in Safari"), at the button he is about to click, or at what you ask for ("point at the second video", "where is the share button")
+
+For exact pointing let him see your browser: System Settings, Privacy & Security, Accessibility, Ultron, Choose Apps. He looks only at where things are, on your Mac, and sends none of it anywhere. "Wukong on the screen" in the menu bar turns him off; then the small square with the kolam is back.
 
 ## What he does
 
@@ -33,7 +44,7 @@ You need an Apple silicon Mac with macOS 26 or later, Xcode, about 8 GB of free 
 ./build.sh run
 ```
 
-**Smarter chat (optional).** `./groqkey.sh` with a free [Groq](https://console.groq.com) key lets him use gpt-oss 120B, an open model on Groq's servers, for chat and questions about the world. Your words for those, and earlier chat and searches, go to Groq. Commands, messages, your notes and what he remembers about you, GitHub and the security check stay on your Mac, and anything with a password or OTP in it too. Without a connection, or past the free limit, he thinks on your Mac as before. `./groqkey.sh off` removes it.
+**Smarter chat (optional).** `./groqkey.sh` with a free [Groq](https://console.groq.com) key lets him use gpt-oss 120B (and Qwen 3.8 27B when that one is at its free limit), open models on Groq's servers, for chat and questions about the world. Your words for those, and earlier chat and searches, go to Groq. Commands, messages, your notes and what he remembers about you, GitHub and the security check stay on your Mac, and anything with a password or OTP in it too. Without a connection, or past the free limit, he thinks on your Mac as before. `./groqkey.sh off` removes it.
 
 For better answers to questions about the world you can add a free [Tavily](https://app.tavily.com) key (1,000 searches a month, no card) with `./searchkey.sh`. Without it he reads Wikipedia and Google News.
 
@@ -53,7 +64,7 @@ macOS asks for each permission the first time it is needed. WhatsApp, and any ap
 
 ```bash
 J=build/Ultron.app/Contents/MacOS/Ultron
-$J --check     # times, names, orders, spelling
+$J --check     # times, names, orders, spelling, what he points at
 $J --flow      # whole conversations with made-up people; sends nothing
 $J --route 0   # everyday lines through the sorter (and --route 1)
 $J --hard 3    # sentences the rules never saw, through the real model (and 0, 2)

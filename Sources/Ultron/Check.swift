@@ -6,6 +6,7 @@ import SwiftUI
 /// `Ultron --check [folder]`: the parts that can be tested without a microphone. With a folder, also draws every mood there.
 @MainActor enum Check {
   static func run() {
+    pointing()
     for t in ["Kaise ho?", "main thak gaya hoon yaar", "chai ya coffee?", "kal subah 9 baje gym yaad dilana", "aaj boss ne bahut daanta sabke saamne", "ek joke suna na", "meri gf se jhagda ho gaya", "मैं ठीक हूँ", "Kaise ho? How are you?"] { must(language(of: t) == .hinglish, "taken for English: \(t)") }
     for t in ["How are you?", "I'm bored", "remind me to call Maa at 6", "tell me about Delhi", "", "what is the main idea of the book", "I got the job!!", "play the band on the main stage"] { must(language(of: t) == .english, "taken for Hindi: \(t)") }
 
@@ -126,6 +127,11 @@ import SwiftUI
     print(wrong == 0 ? "ok" : "\(wrong) wrong"); if wrong > 0 { exit(1) }
   }
   private static var wrong = 0
+  /// What he is asked to point at.
+  static func pointing() {
+    for (say, o) in [("point at the address bar", Order.point("address bar")), ("point to the second video", .point("second video")), ("where is the share button", .point("share button")), ("subscribe button kahan hai", .point("subscribe button")), ("show me the search field", .point("search field")), ("open the second video", .click("second video")), ("doosra video chala do", .click("doosra video")), ("play the first video", .click("first video")), ("search DS unit 1 on YouTube in Safari", .shop("DS unit 1", at: "youtube", in: "safari")), ("search DS unit 1 in Safari", .browse("DS unit 1", in: "safari"))] { must(Order.readAll(say) == [o], "\(say) -> \(String(describing: Order.readAll(say)))") }
+    for say in ["where is Goa", "mera phone kahan hai", "play despacito", "what is the point of this", "where is my resume"] { if case .point? = Order.readAll(say)?.first { must(false, "\(say) is not about pointing") } }
+  }
   private static func must(_ ok: Bool, _ why: String) { if !ok { wrong += 1; print("WRONG: \(why)") } }
 
   /// `Ultron --chat "line" "line" ...`: a whole conversation through the real brain, without the window.
@@ -275,7 +281,9 @@ import SwiftUI
       for (job, text) in [("grasp", "message Rahul"), ("learn", "my sister is a doctor"), ("standalone", "and Messi?"), ("plan", "petrol price"), ("hindi", "hello"), ("english", "[You remember: rent 18000]\nhi"), ("english", "my OTP is 1234"), ("english", "x\n\n(What the user told you before:\n- y)")] { let r = await go(job, text); must(r == nil, "cloud: this may not go: \(job) \(text)") }
       let cut = Cloud(key: { "k" }, send: { r in (Data(#"{"choices":[{"message":{"content":"Do this. Then that. And fin"},"finish_reason":"length"}]}"#.utf8), HTTPURLResponse(url: r.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!) })
       let short = await cut.ask("english", rules: "", examples: [], past: [], text: "hi", maxTokens: 1, temperature: 0); must(short == "Do this. Then that.", "cloud: cut off answer: \(short ?? "nothing")")
-      net.code = 429; let over = await go("english", "hi"); net.code = 200; let resting = await go("english", "hi"); must(over == nil && resting == nil && net.asked.count == 2, "cloud: over the limit, asked \(net.asked.count) times")
+      let two = Cloud(key: { "k" }, send: { r in let first = String(decoding: r.httpBody ?? Data(), as: UTF8.self).contains("gpt-oss"); return (Data(#"{"choices":[{"message":{"content":"From the second."}}]}"#.utf8), HTTPURLResponse(url: r.url!, statusCode: first ? 429 : 200, httpVersion: nil, headerFields: ["retry-after": "60"])!) })
+      let backup = await two.ask("english", rules: "", examples: [], past: [], text: "hi", maxTokens: 1, temperature: 0); must(backup == "From the second.", "cloud: the backup model: \(backup ?? "nothing")")
+      net.code = 429; let over = await go("english", "hi"); net.code = 200; let resting = await go("english", "hi"); must(over == nil && resting == nil && net.asked.count == 3 && net.asked[1].contains("gpt-oss") && net.asked[2].contains("qwen"), "cloud: over the limit, asked \(net.asked.count) times")
       let none = await Cloud(key: { nil }, send: { _ in fatalError() }).ask("english", rules: "", examples: [], past: [], text: "hi", maxTokens: 1, temperature: 0); must(none == nil, "cloud: without a key")
       let desk = Brain(talker: Friend(), book: book, planner: plans, post: box, hands: Pretend(), eyes: PretendEyes(), now: { now })
       for l in ["kaise ho", "tell Rahul I'm late", "no"] { _ = await desk.answer(l) }
