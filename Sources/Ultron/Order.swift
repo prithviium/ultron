@@ -33,6 +33,8 @@ enum Order: Equatable {
       let it = what.isEmpty || what.wholeMatch(of: #/(?i)(?:it|this|that|them|isko|ise|isse|usko|use|yeh|ye|woh|the answer|that one)/#) != nil
       return .browse(it ? nil : what, in: ["browser", "web browser", "internet", "google"].contains(name) ? nil : name)
     }
+    // "open it on YouTube", "play that on YouTube in Safari": "it" is what was just searched for.
+    if let g = groups("(?:open|play|search|show|find|put)(?: up)?(?: for)? (it|this|that) (?:on|in) (?:the )?(youtube|amazon|flipkart|github|wikipedia|reddit)(?: (?:in|on) \(b))?") { return .shop(g[0], at: g[1].lowercased(), in: g[2].isEmpty ? nil : g[2].lowercased()) }
     // "search running shoes on Amazon", "Flipkart pe headphones dhoondo": the site has a search of its own.
     let at = "(" + inside.keys.sorted { $0.count > $1.count }.joined(separator: "|") + ")", look = "(?:search|search for|look up|look for|find|check|show me|show)"
     for (p, what, site) in [("\(look) (.+?) (?:on|in|at|from) (?:the )?\(at)(?: (?:app|site|website))?(?: (?:in|on) \(b))?", 0, 1), ("(?:search|look|check) (?:on|in|at) \(at)(?: for)? (.+)", 1, 0), ("\(at) (?:pe|par|mein|me) (.+?) (?:search|dhoondo|dhundo|dikhao|dikha do|dikha|dekho|dekh|find)(?: (?:karo|kar do|kar de|kar|do|de))?", 1, 0), ("search \(at) for (.+)", 1, 0)] {

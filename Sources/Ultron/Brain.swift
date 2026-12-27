@@ -36,7 +36,7 @@ protocol Talker: Sendable {
   func choose(_ what: String, of names: [String]) async -> Int?
 }
 /// meant: your words with "it" and "he" filled in, when that made a difference; what comes next leans on that.
-struct Turn: Sendable, Codable { var you: String, jarvis: String, at = Date(), meant: String? = nil }
+struct Turn: Sendable, Codable { var you: String, jarvis: String, at = Date(), meant: String? = nil, shared: Bool? = nil } // shared: chat or a search, so it may go to the cloud as history
 
 /// What he shows and what he says can differ: a list is read in full on screen, a title is spoken in Hindi script.
 struct Reply: Sendable { var shown: String, spoken: String, lang: Lang, asking = false, yesNo = false
@@ -86,7 +86,7 @@ struct Reply: Sendable { var shown: String, spoken: String, lang: Lang, asking =
   }
 
   func answer(_ text: String) async -> Reply {
-    let lang = language(of: text); var r: Reply; round += 1; dropped = nil; let before = open
+    let lang = language(of: text); var r: Reply; round += 1; dropped = nil; sharable = false; let before = open
     do { r = try await Self.$mine.withValue(round) { try await handle(text, lang) } } catch {
       print("brain: \(error)"); r = sorry(error, lang)
       switch error as? PostTrouble { case nil, .notSent, .stopped: break; default: if open == nil, dropped == nil { switch before?.0 { // WhatsApp could not be read: what you had so far is kept, and shown again
@@ -95,7 +95,7 @@ struct Reply: Sendable { var shown: String, spoken: String, lang: Lang, asking =
         default: break } } }
     }
     if let p = dropped { let en = lang == .english; r.shown = (en ? "Not sent to \(p.name).\n" : "\(p.name) ko nahi bheja.\n") + r.shown; r.spoken = (en ? "I didn't send \(p.name)'s message. " : "\(p.name) वाला message नहीं भेजा। ") + r.spoken }
-    memory.heard(Turn(you: text, jarvis: r.kept ?? r.spoken, at: now(), meant: meaning == text ? nil : meaning))
+    memory.heard(Turn(you: text, jarvis: r.kept ?? r.spoken, at: now(), meant: meaning == text ? nil : meaning, shared: sharable && !Cloud.stays(text) ? true : nil))
     return r
   }
   private var today: String { let f = DateFormatter(); f.locale = Locale(identifier: "en_US_POSIX"); f.dateFormat = "EEEE d MMMM yyyy"; return f.string(from: now()) }
@@ -110,6 +110,7 @@ struct Reply: Sendable { var shown: String, spoken: String, lang: Lang, asking =
     let new = await talker.learn(from: text, before: Array(past.dropLast().suffix(1)), today: today); if !new.isEmpty { memory.learn(new, on: now()) }
   }
   private var worthIt = false // only when you were telling him something
+  private var sharable = false
   private var meaning = "", lookedUp = false
   var looking: (Lang) -> Void = { _ in } // tells the window that this takes a few seconds
 
@@ -131,6 +132,7 @@ struct Reply: Sendable { var shown: String, spoken: String, lang: Lang, asking =
     if waiting == nil, case .send(let p, let words, let via)? = open?.0, Self.isYes(text) { return await check(p, words, via, lang) } // too long ago to be sure: asked again
     open = nil; if past.isEmpty { lastPerson = nil } // "her" is someone from this talk
     let link = lastLink; lastLink = nil
+    it = subject; subject = nil
     if let waiting {
       if case .hub = waiting, Self.isNo(text) { gitHubAllowed = false; return say(lang, "Okay, I'll stay out of it. Say \"connect GitHub\" if you change your mind.", "ठीक है, नहीं देखूँगा। मन बदले तो बोल, GitHub connect करो।") }
       if Self.isNo(text) { return say(lang, "Okay, leaving it.", "ठीक है, रहने देते हैं।") }
@@ -190,7 +192,7 @@ struct Reply: Sendable { var shown: String, spoken: String, lang: Lang, asking =
         let named = text.contains(#/(?i)\b(message|msg|whats ?app)\b/#) && Grasp.person(in: text, names) != nil // "to Rahul on WhatsApp" opens nothing
         if named { want = "message"; meant = nil } else { return try await act([o], lang) }
       // Your own notes come first when one is about it ("mera rent kitna hai"); the rest of the world is looked up.
-      case .lookUp: if mine, !Notebook.matching(text, in: book.notes + memory.facts).isEmpty { want = "recall" } else { return try await lookUp(whole, lang) }
+      case .lookUp: if Grasp.advice(whole) { break }; if mine, !Notebook.matching(text, in: book.notes + memory.facts).isEmpty { want = "recall" } else { return try await lookUp(whole, lang) }
       case .sum(let sum): if let n = Web.sum(sum) { return say(lang, "That's \(n).", "\(n) होता है।") }
       case .hub(let what, let repo): if octo != nil { return try await gitHub(what, repo, lang) }; want = "chat"
       case .shield(let what): if sentry != nil { let named = what.flatMap { w in dirs.keys.first { $0.lowercased() == w.lowercased() } }; return try await guardWork(named.map { .project($0) } ?? (whole.lowercased().contains(#/\b(?:mac|macbook|laptop|computer)\b/#) ? .mac : .all), lang) }; want = "chat"
@@ -205,8 +207,8 @@ struct Reply: Sendable { var shown: String, spoken: String, lang: Lang, asking =
     case "forget": return forget(text, lang)
     case "ask what": return ask(.topic, say(lang, "Sure, search for what?", "ठीक है, क्या ढूँढूँ?", asking: true))
     case "chat" where Grasp.needsThought(whole):
-      worthIt = true; if let t = try await talker.solve(whole, past: before, today: today + ", " + now().formatted(.dateTime.hour().minute().locale(Locale(identifier: "en_GB"))), in: lang) { return Reply(shown: roman(t), spoken: t, lang: lang) }; fallthrough
-    case "chat": worthIt = true; let t = try await talker.reply(to: text, in: lang, past: before, facts: [], mind: mind(text)); return Reply(shown: roman(t), spoken: t, lang: lang)
+      worthIt = true; sharable = true; if let t = try await talker.solve(whole, past: before, today: today + ", " + now().formatted(.dateTime.hour().minute().locale(Locale(identifier: "en_GB"))), in: lang) { return Reply(shown: roman(t), spoken: t, lang: lang) }; fallthrough
+    case "chat": worthIt = true; let known = mind(text); sharable = !Cloud.stays(known); let t = try await talker.reply(to: text, in: lang, past: before, facts: [], mind: known); return Reply(shown: roman(t), spoken: t, lang: lang)
     case "note":
       let what = strip(text, "note")
       return what.isEmpty ? ask(.note, say(lang, "Sure, what should I write down?", "हाँ बोल, क्या लिखूँ?", asking: true)) : try await write(what, lang)
@@ -584,6 +586,10 @@ struct Reply: Sendable { var shown: String, spoken: String, lang: Lang, asking =
     later(Reply(shown: roman(t), spoken: t, lang: lang))
   }
 
+  /// What was searched for in the sentence before this one, so that "open it on YouTube" knows what "it" is.
+  private var subject: String?, it: String?
+  private func named(_ q: String) -> String? { q.wholeMatch(of: #/(?i)(?:it|this|that|isko|ise|usko|yeh|woh)/#) == nil ? q : it ?? past.last.map { $0.meant ?? $0.you } }
+
   /// Set when you call him or close him: whatever he was doing in an app ends before the next move.
   var halted = false
   private func screen(_ lang: Lang) async throws -> [Thing] {
@@ -707,21 +713,24 @@ struct Reply: Sendable { var shown: String, spoken: String, lang: Lang, asking =
       let c = Calendar.current.dateComponents([.hour, .minute], from: now()), h = (c.hour! + 11) % 12 + 1, t = c.minute! == 0 ? "\(h)" : String(format: "%d:%02d", h, c.minute!)
       return say(lang, "It's \(t) \(c.hour! < 12 ? "am" : "pm").", "अभी \(t) बजे हैं।")
     case .date: let f = DateFormatter(); f.locale = Locale(identifier: "en_US_POSIX"); f.dateFormat = "EEEE, d MMMM"; let d = f.string(from: now()); return say(lang, "It's \(d).", "आज \(d) है।")
-    case .shop(let q, let site, let app):
-      var ok = CharacterSet.urlQueryAllowed; ok.remove(charactersIn: "&+=?#/"); let u = URL(string: Order.inside[site]! + (q.addingPercentEncoding(withAllowedCharacters: ok) ?? ""))!, apps = hands.apps(); var with: URL?
+    case .shop(let what, let site, let app):
+      guard let q = named(what) else { return say(lang, "What should I search for?", "क्या search करूँ?") }
+      subject = q; sharable = true
+      var ok = CharacterSet.urlQueryAllowed; ok.remove(charactersIn: "&+=?#/"); let u = URL(string: (site == "youtube" ? "https://www.youtube.com/results?search_query=" : Order.inside[site]!) + (q.addingPercentEncoding(withAllowedCharacters: ok) ?? ""))!, apps = hands.apps(); var with: URL?
       if let app, case .one(let p) = pick(Order.nicknames[app] ?? app, from: apps.keys.sorted().map { Person(name: $0) }) { with = apps[p.name] }
       try await hands.open(u, with: with); let place = site == "images" ? "Google Images" : site.capitalized
       return Reply(shown: lang == .english ? "\"\(q)\" on \(place)." : "\(place) pe \"\(q)\" khol diya.", spoken: lang == .english ? "Here you go." : "यह ले, खोल दिया।", lang: lang)
     case .browse(let what, let app):
       // No key and no reading here: the page itself, in the browser you named or your usual one.
-      guard let q = what ?? past.last.map({ $0.meant ?? $0.you }) else { return say(lang, "What should I open there?", "वहाँ क्या खोलूँ?") }
+      guard let q = what ?? it ?? past.last.map({ $0.meant ?? $0.you }) else { return say(lang, "What should I open there?", "वहाँ क्या खोलूँ?") }
+      subject = q; sharable = true
       let site = Order.sites[q.lowercased().filter { $0.isLetter || $0.isNumber }].flatMap(URL.init) ?? (q.wholeMatch(of: #/(?i)(?:https?:\/\/)?[a-z0-9-]+(?:\.[a-z0-9-]+)+(?:\/\S*)?/#) != nil ? URL(string: q.hasPrefix("http") ? q : "https://" + q) : nil)
       let apps = hands.apps(); var with: URL?; if let app, case .one(let p) = pick(Order.nicknames[app] ?? app, from: apps.keys.sorted().map { Person(name: $0) }) { with = apps[p.name] }
       try await hands.open(site ?? Web.search(q), with: with)
       let place = with?.deletingPathExtension().lastPathComponent
       if let site { let n = (site.host() ?? q).replacing(#/^www\./#, with: ""); return Reply(shown: lang == .english ? "Opened \(n)\(place.map { " in \($0)" } ?? "")." : "\(place.map { "\($0) mein " } ?? "")\(n) khol diya.", spoken: lang == .english ? "Opened it." : "खोल दिया।", lang: lang) }
       return Reply(shown: lang == .english ? "Opened \"\(q)\" in the browser." : "Browser mein \"\(q)\" khol diya.", spoken: lang == .english ? "It's open in the browser." : "Browser में खोल दिया।", lang: lang)
-    case .search(let q, let tube): try await hands.open(tube ? Web.youTube(q) : Web.search(q)); return Reply(shown: lang == .english ? "Here's what's on \(tube ? "YouTube" : "Google") for \"\(q)\"." : "\(tube ? "YouTube" : "Google") pe \"\(q)\" khol diya.", spoken: lang == .english ? "Here you go." : "यह ले, खोल दिया।", lang: lang)
+    case .search(let what, let tube): let q = named(what) ?? what; subject = q; sharable = true; try await hands.open(tube ? Web.youTube(q) : Web.search(q)); return Reply(shown: lang == .english ? "Here's what's on \(tube ? "YouTube" : "Google") for \"\(q)\"." : "\(tube ? "YouTube" : "Google") pe \"\(q)\" khol diya.", spoken: lang == .english ? "Here you go." : "यह ले, खोल दिया।", lang: lang)
     case .play(let what):
       let u = (try? await hands.fetch(Web.youTube(what))).flatMap(Web.firstVideo) ?? Web.youTube(what)
       try await hands.open(u); return Reply(shown: lang == .english ? "Playing \"\(what)\" on YouTube." : "YouTube pe \"\(what)\" laga diya.", spoken: lang == .english ? "Here you go." : "यह ले, लगा दिया।", lang: lang)
@@ -778,7 +787,7 @@ struct Reply: Sendable { var shown: String, spoken: String, lang: Lang, asking =
     let plan = language(of: asked) == .english && !asked.contains("(the same question") ? (question: asked, search: asked) : await talker.plan(asked)
     let (question, search) = Web.nextMatch(plan), query = Web.dated(search, now())
     let day = Date.FormatStyle.dateTime.day().month().year().locale(Locale(identifier: "en_GB")), hands = hands
-    lookedUp = true; meaning = question; looking(lang)
+    lookedUp = true; sharable = true; meaning = question; looking(lang)
     print("look up: \(question) | \(query)")
     @Sendable func headlines(_ words: String) async -> [String] { (try? await hands.fetch(Web.news(words))).map { Web.headlines($0).prefix(12).sorted { $0.day > $1.day }.prefix(7).map { "News, \($0.day.formatted(day)): \($0.title)" } } ?? [] }
     let daily = Web.daily(question + " " + query)

@@ -10,6 +10,7 @@ import Tokenizers
 actor LocalTalker: Talker {
   static let folder = URL.applicationSupportDirectory.appending(path: "Jarvis/model")
   private var loading: Task<ModelContainer, Error>?
+  private let cloud = Cloud()
 
   /// Called the moment the shortcut is pressed, so loading overlaps with your talking.
   func warm() { Memory.cacheLimit = 200 << 20; if loading == nil { loading = Task { try await loadModelContainer(from: Self.folder, using: #huggingFaceTokenizerLoader()) } }; stayAWhile() }
@@ -121,6 +122,7 @@ actor LocalTalker: Talker {
   /// Sums, puzzles, plans and "explain ...": worked out step by step in English, where he thinks best, then told in your language.
   func solve(_ question: String, past: [Turn], today: String, in lang: Lang) async throws -> String? {
     let model = try await model(); defer { stayAWhile() }
+    let past = Cloud.key == nil ? past : past.filter { $0.shared == true } // what goes with the question may be only chat and searches
     let before = past.suffix(2).map { "(earlier: \($0.meant ?? $0.you) -> \($0.jarvis.prefix(120)))\n" }.joined()
     let all = try await answer(model, "solve", Persona.thinking, Persona.thoughts, [], "\(before)\(question.contains(#/(?i)\b(?:today is|aaj)\b.*\d/#) ? "" : "Today is \(today).\n")\(question)", GenerateParameters(maxTokens: 260, temperature: 0))
     guard let said = all.components(separatedBy: "Answer:").dropFirst().last?.trimmingCharacters(in: .whitespacesAndNewlines), !said.isEmpty else { return nil }
@@ -153,11 +155,16 @@ actor LocalTalker: Talker {
   private func answer(_ model: ModelContainer, _ kind: String, _ rules: String, _ examples: [Turn], _ past: [Turn], _ text: String, _ how: GenerateParameters) async throws -> String {
     func lines(_ t: [Turn]) -> [Chat.Message] { t.flatMap { [Chat.Message.user($0.you), .assistant($0.jarvis)] } }
     let chat = kind == Lang.english.rawValue || kind == Lang.hinglish.rawValue
+    // With your own key, chat and questions go to the bigger model first.
+    if let said = await cloud.ask(kind, rules: rules, examples: examples, past: past, text: text, maxTokens: how.maxTokens ?? 200, temperature: how.temperature) { return tidy(said) }
     if ready[kind] == nil { ready[kind] = try await prepared(model, kind, rules, lines(examples), keep: !chat) }
     // A chat goes on from what you two really said; every other job is one question and one answer, after the hello.
     let s = chat ? await ready[kind]!.fork(history: lines(examples + past)) : await ready[kind]!.fork(); s.generateParameters = how
-    // His own notes are in [brackets] and stay his; talk of "the article" is not how a friend answers.
-    return try await s.respond(to: text).replacing(#/\[[^\]]{4,}\]?/#, with: "").replacingOccurrences(of: "(?i)(?<=[.!?])\\s+[^.!?]*\\b(?:this information|the article|the pages?|the information provided)\\b[^.!?]*[.!?]", with: "", options: .regularExpression).replacing(#/(?i)^as of the information provided, /#, with: "").trimmingCharacters(in: .whitespacesAndNewlines)
+    return tidy(try await s.respond(to: text))
+  }
+  /// His own notes are in [brackets] and stay his; talk of "the article" is not how a friend answers.
+  private func tidy(_ said: String) -> String {
+    said.replacing(#/\[[^\]]{4,}\]?/#, with: "").replacingOccurrences(of: "(?i)(?<=[.!?])\\s+[^.!?]*\\b(?:this information|the article|the pages?|the information provided)\\b[^.!?]*[.!?]", with: "", options: .regularExpression).replacing(#/(?i)^as of the information provided, /#, with: "").trimmingCharacters(in: .whitespacesAndNewlines)
   }
 
   /// From disk when these very rules were read before (the file is named after them), which takes a blink instead of seconds.

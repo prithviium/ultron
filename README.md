@@ -1,6 +1,6 @@
 # Ultron
 
-A small, free voice assistant for the Mac that talks like a close friend, in English, Hindi and Hinglish. It hears, thinks and speaks on your Mac: no account, no API key, no cloud AI.
+A small, free voice assistant for the Mac that talks like a close friend, in English, Hindi and Hinglish. It hears, thinks and speaks on your Mac: no account, no API key, no cloud AI. If you want him smarter, you can add a free key for a bigger model (below).
 
 Press **Option+Space**, talk, and he answers in a small square in the corner. The microphone is open only after you press the key. You can also type.
 
@@ -32,6 +32,8 @@ You need an Apple silicon Mac with macOS 26 or later, Xcode, about 8 GB of free 
 ./certificate.sh   # optional: macOS then keeps your permissions when you rebuild
 ./build.sh run
 ```
+
+**Smarter chat (optional).** `./groqkey.sh` with a free [Groq](https://console.groq.com) key lets him use gpt-oss 120B, an open model on Groq's servers, for chat and questions about the world. Your words for those, and earlier chat and searches, go to Groq. Commands, messages, your notes and what he remembers about you, GitHub and the security check stay on your Mac, and anything with a password or OTP in it too. Without a connection, or past the free limit, he thinks on your Mac as before. `./groqkey.sh off` removes it.
 
 For better answers to questions about the world you can add a free [Tavily](https://app.tavily.com) key (1,000 searches a month, no card) with `./searchkey.sh`. Without it he reads Wikipedia and Google News.
 
