@@ -2,7 +2,7 @@
 
 A small, free voice assistant for the Mac that talks like a close friend, in English, Hindi and Hinglish. It hears, thinks and speaks on your Mac: no account, no API key, no cloud AI. If you want him smarter, you can add a free key for a bigger model (below).
 
-Press **Option+Space**, talk, and he answers beside Wukong, the small Monkey King on your screen. The microphone is open only after you press the key. You can also type.
+Press **Option+Space**, talk, and Wukong, the small Monkey King on your screen, answers out loud. The microphone is open only after you press the key.
 
 ## Wukong
 
@@ -10,10 +10,10 @@ Ultron has a body: a small Sun Wukong, the Monkey King, who lives on your screen
 
 - **When there is nothing to do** he sleeps, so he costs very little. He is gone while a film or game fills the screen
 - **Grab him**, carry him, throw him. Click to pat him, double-click to talk
-- **When you ask something** he wakes up, listens, works, and says it beside him
+- **When you ask something** he wakes up, listens, works, and answers with his voice. No window opens
 - **He points** with his staff, the only time he jumps across the screen: at the link when he opens a page, then at the first two results ("search DS unit 1 on YouTube in Safari"), at the button he is about to click, or at what you ask for ("point at the second video", "where is the share button")
 
-For exact pointing let him see your browser: System Settings, Privacy & Security, Accessibility, Ultron, Choose Apps. He looks only at where things are, on your Mac, and sends none of it anywhere. "Wukong on the screen" in the menu bar turns him off; then the small square with the kolam is back.
+For exact pointing let him see your browser: System Settings, Privacy & Security, Accessibility, Ultron, Choose Apps. He looks only at where things are, on your Mac, and sends none of it anywhere. "Wukong on the screen" in the menu bar turns him off; then he answers in a small square with a kolam, where you can also type.
 
 ## What he does
 

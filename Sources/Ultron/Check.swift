@@ -129,6 +129,8 @@ import SwiftUI
   private static var wrong = 0
   /// What he is asked to point at.
   static func pointing() {
+    let list = Reply(shown: "Which one?\n1. Rahul Verma\n2. Rahul Jain", spoken: "Which one?", lang: .english), sure = Reply(shown: "Send to Maa?\n\"hi\"", spoken: "Send to Maa: hi?", lang: .english)
+    must(list.full == "Which one? , 1. Rahul Verma , 2. Rahul Jain" && sure.full == sure.spoken, "said without the box: \(list.full) / \(sure.full)")
     for (say, o) in [("point at the address bar", Order.point("address bar")), ("point to the second video", .point("second video")), ("where is the share button", .point("share button")), ("subscribe button kahan hai", .point("subscribe button")), ("show me the search field", .point("search field")), ("open the second video", .click("second video")), ("doosra video chala do", .click("doosra video")), ("play the first video", .click("first video")), ("search DS unit 1 on YouTube in Safari", .shop("DS unit 1", at: "youtube", in: "safari")), ("search DS unit 1 in Safari", .browse("DS unit 1", in: "safari"))] { must(Order.readAll(say) == [o], "\(say) -> \(String(describing: Order.readAll(say)))") }
     for say in ["where is Goa", "mera phone kahan hai", "play despacito", "what is the point of this", "where is my resume"] { if case .point? = Order.readAll(say)?.first { must(false, "\(say) is not about pointing") } }
   }

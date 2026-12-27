@@ -54,9 +54,9 @@ import SwiftUI
     for (center, name) in [(NotificationCenter.default, Notification.Name.EKEventStoreChanged), (NSWorkspace.shared.notificationCenter, NSWorkspace.didWakeNotification)] {
       center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.watch() } }
     }
-    eyes.letGo = { [weak self] in self?.panel.orderOut(nil); self?.panel.orderFrontRegardless() }
+    eyes.letGo = { [weak self] in self?.stepAside() }
     post.stopped = { [weak self] in self?.brain.halted ?? true }
-    post.letGo = { [weak self] in self?.panel.orderOut(nil); self?.panel.orderFrontRegardless() }
+    post.letGo = { [weak self] in self?.stepAside() }
     Task { _ = try? await ear.prepare(); ear.people = await earNames(); brain.names = post.known }
     brain.looking = { [weak self] lang in self?.heard = lang == .english ? "Looking it up…" : "Ruk, dekh raha hoon…" }
     brain.later = { [weak self] r in Task { await self?.speakUp(r) } }
@@ -65,11 +65,11 @@ import SwiftUI
     brain.busy = { [weak self] t in guard let self, mood == .working else { return }; said = ""; heard = t }
     let d = UserDefaults.standard; brain.seen = Set(d.stringArray(forKey: "guardSeen") ?? []); brain.watching = d.bool(forKey: "guardOn"); brain.keepWatch = { d.set($0, forKey: "guardOn"); d.set(Array($1), forKey: "guardSeen") }
     Task { while true { try? await Task.sleep(for: .seconds(900)); if brain.watching, mood == .waiting, Date().timeIntervalSince(d.object(forKey: "guardLast") as? Date ?? .distantPast) > 86400 { d.set(Date(), forKey: "guardLast"); await brain.patrol(lastLang) } } }
-    if brain.gitHubAllowed == nil { Task { try? await Task.sleep(for: .seconds(2)); let r = brain.offerGitHub(nil, nil, .english); if turn == 0 { heard = ""; said = r.shown; yesNo = true; be(.asking); show(keys: false) } } } // once, the first time he runs
+    if brain.gitHubAllowed == nil { Task { try? await Task.sleep(for: .seconds(2)); let r = brain.offerGitHub(nil, nil, .english); if turn == 0 { heard = ""; said = r.shown; yesNo = true; be(.asking); show(keys: false); if wukong != nil { await voice.say(r.spoken, r.lang) } } } } // once, the first time he runs
     let asked = CommandLine.arguments.drop { $0 != "--say" }.dropFirst() // for trying him out: each line typed for real, eleven seconds apart
     if !asked.isEmpty { Task { for t in asked { try? await Task.sleep(for: .seconds(t == asked.first ? 5 : 11)); show(keys: false); typed = t; sendTyped(); for _ in 0..<5 { try? await Task.sleep(for: .seconds(2)); print("\(t) | \(mood) | \(said) | \(wukong?.status ?? "")") } } } }
     watch()
-    if !Shortcut.register() { said = "Another app already uses Option+Space, so use the menu bar icon to call me."; show() }
+    if !Shortcut.register() { said = "Another app already uses Option+Space, so use the menu bar icon to call me."; show(); sayUnasked(said) }
   }
 
   /// Sleeps until the next reminder is due, then says it. Starts over whenever a reminder changes or the Mac wakes.
@@ -93,7 +93,7 @@ import SwiftUI
   private func speakUp(_ r: Reply) async {
     while mood != .waiting && mood != .speaking { try? await Task.sleep(for: .seconds(1)) }
     turn += 1; let mine = turn; heard = ""; said = r.shown; yesNo = false; be(.speaking); show(keys: false)
-    if Self.mayTalk { await voice.say(r.spoken, r.lang) }; if turn == mine { mood = .waiting; leaveSoon(4) }
+    if Self.mayTalk { await voice.say(r.spoken, r.lang) } else { wukong?.note(r.shown) }; if turn == mine { mood = .waiting; leaveSoon(4) }
   }
   private func tell(_ p: Plan) async {
     while mood != .waiting && mood != .speaking && !Task.isCancelled { try? await Task.sleep(for: .seconds(1)) } // not into the middle of something
@@ -101,7 +101,7 @@ import SwiftUI
     seed += 1; heard = lang == .english ? (late ? "Reminder from " + When.say(p.date!, .english) : "Reminder") : (late ? "Yaad dilana tha, " + roman(When.say(p.date!, .hinglish)) : "Yaad dila raha hoon")
     said = p.title; yesNo = false; be(.speaking); show(keys: false)
     defer { if turn == mine { mood = .waiting; leaveSoon(55) } } // a reminder stays up for a good minute
-    guard Self.mayTalk else { return }
+    guard Self.mayTalk else { wukong?.note(p.title); return }
     let title = await brain.title(p.title, lang)
     if turn == mine { await voice.say(lang == .english ? "Hey, reminder: \(title)" : "सुन, याद दिला रहा हूँ: \(title)", lang) }
   }
@@ -118,11 +118,22 @@ import SwiftUI
 
   /// Forty people first, then sites, repositories and apps, then everyone else.
   private func earNames() async -> [String] { let p = await post.names(); return p.prefix(40) + Order.known + brain.repoNames + hands.spoken() + p.dropFirst(40) }
-  private func be(_ m: Mood) { mood = m; since = Date() }
+  /// The box gives the keyboard back before something is pressed or typed in another app.
+  private func stepAside() { if panel.isVisible { panel.orderOut(nil); panel.orderFrontRegardless() } }
+  private func be(_ m: Mood) {
+    mood = m; since = Date()
+    // Unanswered, he does not stand asking for ever. The question itself is still open for a while.
+    if m == .asking, wukong != nil { stay(); leaving = Task { try? await Task.sleep(for: .seconds(45)); if !Task.isCancelled, mood == .asking { mood = .waiting; wukong?.talking = false } } }
+  }
+  /// Trouble that used to be only written in the box.
+  private func sayUnasked(_ text: String) {
+    guard wukong != nil else { return }; let mine = turn
+    Task { be(.speaking); await voice.say(text, .english); if turn == mine { mood = .waiting; leaveSoon() } }
+  }
   /// keys: whether it takes the keyboard. A reminder must not: you may be typing somewhere else.
   private func show(keys: Bool = true) {
+    if let wukong { wukong.talking = true; return } // he answers aloud and points: no box
     defer { panel.orderFrontRegardless(); if keys { panel.makeKey() } }
-    if let wukong { wukong.talking = true; return follow() }
     guard !placed, let s = NSScreen.main?.visibleFrame else { return } // after that it stays where you drag it
     placed = true
     panel.layoutIfNeeded(); panel.setFrameTopLeftPoint(NSPoint(x: s.maxX - FloorView.side - 12, y: s.maxY - 8))
@@ -131,23 +142,12 @@ import SwiftUI
   // MARK: Wukong
   private var wantsWukong: Bool { UserDefaults.standard.object(forKey: "wukong") as? Bool ?? true }
   private func wake() {
-    wukong = Wukong(Wukong.shelf); wukong?.lang = { [weak self] in self?.lastLang ?? .hinglish }; wukong?.onCall = { [weak self] in self?.call() }; wukong?.onMove = { [weak self] in self?.follow() }
-    panel.isMovableByWindowBackground = wukong == nil
+    wukong = Wukong(Wukong.shelf); wukong?.lang = { [weak self] in self?.lastLang ?? .hinglish }; wukong?.onCall = { [weak self] in self?.call() }
   }
   @objc private func toggleWukong(_ i: NSMenuItem) {
     let on = !wantsWukong; UserDefaults.standard.set(on, forKey: "wukong"); i.state = on ? .on : .off; dismiss(); placed = false
-    if on { wake() } else { wukong?.leave(); wukong = nil; panel.isMovableByWindowBackground = true }
+    if on { wake() } else { wukong?.leave(); wukong = nil }
   }
-  /// What he says stays with him: over his head, or on his free side while he points or when there is no room above.
-  private func follow() {
-    guard let wukong, wukong.talking else { return }
-    let f = wukong.feet, z = panel.frame.size, s = (NSScreen.screens.first { $0.frame.contains(f) } ?? NSScreen.main)?.visibleFrame ?? .zero
-    var o = CGPoint(x: f.x - z.width / 2, y: f.y + 126)
-    if let side = wukong.pointing ?? (o.y + z.height > s.maxY ? (f.x < s.midX ? 1 : -1) : nil) { o = CGPoint(x: side > 0 ? f.x + 52 : f.x - 52 - z.width, y: f.y + 8) }
-    if o.x + z.width > s.maxX || o.x < s.minX, wukong.pointing != nil { o = CGPoint(x: f.x - z.width / 2, y: f.y - z.height - 22) } // no room beside him: below his cloud
-    panel.setFrameOrigin(CGPoint(x: min(s.maxX - z.width - 6, max(s.minX + 6, o.x)), y: min(s.maxY - z.height - 4, max(s.minY + 4, o.y))))
-  }
-
   /// The shortcut: call him; press again to finish talking, or to interrupt him and talk.
   @objc func call() {
     if mood == .listening || opening { return ear.stop() }
@@ -164,7 +164,7 @@ import SwiftUI
       } catch {
         opening = false; guard turn == mine else { return }
         be(.waiting); said = (error as? Ear.Trouble) == .noMicrophone ? "I can't use the microphone. Allow Ultron in System Settings, Privacy & Security, Microphone." : "I couldn't start listening. You can still type to me."
-        print("ear: \(error)")
+        print("ear: \(error)"); sayUnasked(said)
       }
     }
   }
@@ -177,6 +177,7 @@ import SwiftUI
   /// Tucks itself away a few seconds after answering, longer for a long answer; not while you type, point at it, or owe him an answer.
   func leaveSoon(_ extra: Double = 0) {
     stay()
+    if let wukong { if mood == .waiting { wukong.talking = false }; return }
     guard mood == .waiting, panel?.isVisible == true, typed.isEmpty, !yesNo else { return }
     leaving = Task { try? await Task.sleep(for: .seconds(5 + extra + Double(said.count) / 22)); if !Task.isCancelled, mood == .waiting { dismiss() } }
   }
@@ -189,7 +190,7 @@ import SwiftUI
     watch() // the first reminder also gives permission to look at them
     guard turn == mine else { return }
     heard = text; said = reply.shown; yesNo = reply.yesNo; be(reply.asking ? .asking : .speaking)
-    if aloud { await voice.say(reply.spoken, reply.lang) } else if !reply.asking { try? await Task.sleep(for: .seconds(1.3)) }
+    if aloud { await voice.say(wukong == nil ? reply.spoken : reply.full, reply.lang) } else if !reply.asking { try? await Task.sleep(for: .seconds(1.3)) }
     if turn == mine, !reply.asking { mood = .waiting; leaveSoon() }
     if turn == mine { await brain.reflect(on: text); ear.people = await earNames(); brain.names = post.known } // for next time, never while you are about to speak
   }

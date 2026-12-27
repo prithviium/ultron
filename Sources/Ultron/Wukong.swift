@@ -29,10 +29,8 @@ private final class Shelf: NSObject, WKURLSchemeHandler {
   static let size = CGSize(width: 250, height: 230), foot = 28.0, tall = 96.0
   static var shelf: URL? { Bundle.main.resourceURL?.appending(path: "Wukong") }
 
-  var onCall: () -> Void = {}, onMove: () -> Void = {}, lang: () -> Lang = { .hinglish }
+  var onCall: () -> Void = {}, lang: () -> Lang = { .hinglish }
   private(set) var feet = CGPoint(x: 700, y: 0)
-  /// Set while he points: which side of him is free for the words.
-  private(set) var pointing: CGFloat?
   var mood = Mood.waiting { didSet { if mood != oldValue { feel() } } }
   /// He stays put as long as your talk with him is on the screen.
   var talking = false { didSet { if oldValue, !talking, aim == nil { rest() } } }
@@ -78,6 +76,8 @@ private final class Shelf: NSObject, WKURLSchemeHandler {
     switch pose { case "Sleeping": 3; case "Sitting": 8; case "Standing", "Asking": 14; case "Listening", "Working", "Answering", "Waving", "Pointing", "Angry", "Dizzy": 20; default: 40 }
   }
   private func strike(_ pose: String) { sleeping = pose == "Sleeping"; if !sleeping { deep = false }; let n = Self.pictures(pose), k = "W.pose('\(pose)');W.fps(\(ProcessInfo.processInfo.isLowPowerModeEnabled ? min(n, 20) : n))"; if k != shown { shown = k; js(k) } }
+  /// Words that cannot be said aloud just now (you are on a call): a small line over his head.
+  func note(_ text: String) { if let d = try? JSONEncoder().encode(text) { js("W.say(\(String(decoding: d, as: UTF8.self)),12)") } }
   func say(_ q: Quip, _ seconds: Double = 2.2) { let t = q.line(lang()).replacing("'", with: "\\'"); js("W.say('\(t)',\(seconds))") }
 
   // MARK: where he can be
@@ -103,7 +103,7 @@ private final class Shelf: NSObject, WKURLSchemeHandler {
     guard hz != rate else { return }; rate = hz; clock?.invalidate(); last = now
     let t = Timer(timeInterval: 1 / hz, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.tick() } }; t.tolerance = hz > 30 ? 0 : 0.02; RunLoop.main.add(t, forMode: .common); clock = t
   }
-  private func place() { panel.setFrameOrigin(CGPoint(x: feet.x - Self.size.width / 2, y: feet.y - Self.foot)); onMove() }
+  private func place() { panel.setFrameOrigin(CGPoint(x: feet.x - Self.size.width / 2, y: feet.y - Self.foot)) }
 
   // MARK: every moment
   private func tick() {
@@ -216,13 +216,12 @@ private final class Shelf: NSObject, WKURLSchemeHandler {
     let wide = b.width > 420, right = CGPoint(x: wide ? b.minX + min(230, b.width * 0.62, text) : b.maxX - min(14, b.width / 3), y: b.midY), left = CGPoint(x: wide ? b.minX + b.width * 0.38 : b.minX + min(14, b.width / 3), y: b.midY)
     let flipped = right.x + 150 > scr.maxX, tip = flipped ? left : right, side: CGFloat = flipped ? -1 : 1
     var to = CGPoint(x: tip.x + 84 * side, y: tip.y - 84); to.x = min(scr.maxX - 45, max(scr.minX + 45, to.x)); to.y = min(scr.maxY + 10 - Self.tall, max(scr.minY, to.y))
-    pointing = side
     let cloud = to.y > scr.minY + 4, aimJS = "W.aim(\(Int(tip.x - to.x)),\(Int(tip.y - to.y)))"
-    js("W.mirror(\(flipped))"); let show = { [weak self] in guard let self else { return }; js("W.face(\(-0.25 * side));" + aimJS); strike("Pointing"); if fresh { say(Bool.random() ? .look : .here, 1.8) } }
+    js("W.mirror(\(flipped))"); let show = { [weak self] in guard let self else { return }; js("W.face(\(-0.25 * side));" + aimJS); strike("Pointing") }
     if hypot(to.x - feet.x, to.y - feet.y) < 6 { feet = to; place(); show() } else { leap(to: to, Perch(id: nil, left: scr.minX + 40, right: scr.maxX - 40, y: to.y), flip: fresh && !cloud, cloud: cloud, then: show) }
   }
   private func stopAiming(quiet: Bool = false) {
-    guard aim != nil else { return }; aim = nil; pointing = nil; js("W.mirror(false);W.cloud(0)"); if quiet { return }
+    guard aim != nil else { return }; aim = nil; js("W.mirror(false);W.cloud(0)"); if quiet { return }
     if talking || mood != .waiting { js("W.face(0)"); let g = ground(screen); if feet.y > g.y + 4 { js("W.cloud(1)") }; perch = Perch(id: nil, left: g.left, right: g.right, y: feet.y); feel() } else { drop() }
   }
   /// Something he is about to press, or was asked to show.
@@ -264,15 +263,13 @@ private final class Shelf: NSObject, WKURLSchemeHandler {
 
 /// The few words he says on his own, in a small bubble and never aloud.
 enum Quip {
-  case grabbed, thrown, angry, pat, look, here, woke, first, blind(String)
+  case grabbed, thrown, angry, pat, woke, first, blind(String)
   func line(_ l: Lang) -> String {
     let all: [String] = switch self {
     case .grabbed: l == .english ? ["Hey! Put me down!", "Careful with the tail!", "Whoa!"] : ["Arre chhod na!", "Poonch mat kheench!", "Oye oye!"]
     case .thrown: l == .english ? ["Wheee!", "Not agaaain!"] : ["Udd gayaaa!", "Phir seee!"]
     case .angry: l == .english ? ["Very funny.", "I'll remember that."] : ["Bahut hasi aa rahi hai?", "Yaad rakhunga."]
     case .pat: l == .english ? ["Hehe.", "Again!", "What's up?"] : ["Hehe.", "Aur kar!", "Haan bol?"]
-    case .look: l == .english ? ["Look here!", "This one!"] : ["Idhar dekh!", "Yeh wala!"]
-    case .here: l == .english ? ["Here!", "There it is."] : ["Yahan!", "Yeh raha."]
     case .blind(let app): l == .english ? ["To point at results I need to see \(app): Settings, Privacy & Security, Accessibility, Ultron, Choose Apps."] : ["Results pe point karne ke liye \(app) dekhna padega: Settings, Privacy & Security, Accessibility, Ultron, Choose Apps."]
     case .woke: l == .english ? ["I'm up, I'm up."] : ["Uth gaya, uth gaya."]
     case .first: l == .english ? ["I live here now. Grab me!"] : ["Ab main yahin rahunga. Pakad ke dekh!"]

@@ -42,6 +42,13 @@ struct Turn: Sendable, Codable { var you: String, jarvis: String, at = Date(), m
 struct Reply: Sendable { var shown: String, spoken: String, lang: Lang, asking = false, yesNo = false
   /// What he keeps of it in mind instead of the words, when others wrote them (an issue's title) or they are nobody's business.
   var kept: String? = nil }
+extension Reply {
+  /// With no box to read, what he asks you to choose from (or to forget) has to be heard too.
+  var full: String {
+    guard spoken.contains(#/^(?:Which one|कौनसा|Should I forget|यह भूल)/#) else { return spoken }
+    return ([spoken] + shown.split(separator: "\n").dropFirst().map(String.init)).joined(separator: " , ")
+  }
+}
 
 @MainActor final class Brain {
   let talker: Talker, book: Notebook, planner: Planner, post: Post, hands: Hands, eyes: Eyes, octo: Octo?, sentry: Sentry?, now: () -> Date
@@ -512,7 +519,7 @@ struct Reply: Sendable { var shown: String, spoken: String, lang: Lang, asking =
     }
     guard let code else { return say(lang, "The sign-in didn't start. Check the internet and say \"connect GitHub\".", "Sign in शुरू नहीं हुआ। Internet देख ले और बोल, GitHub connect करो।") }
     try? await hands.open(URL(string: "https://github.com/login/device")!)
-    return Reply(shown: lang == .english ? "\(code)\nIt's copied. Paste it on the page I opened, then approve." : "\(code)\nCopy ho gaya. Jo page khola hai wahan paste kar, phir approve kar.", spoken: lang == .english ? "Paste the code on the page I opened, then approve it." : "जो page खोला है, वहाँ code paste कर और approve कर।", lang: lang, asking: true, kept: "(started the GitHub sign-in)")
+    return Reply(shown: lang == .english ? "\(code)\nIt's copied. Paste it on the page I opened, then approve." : "\(code)\nCopy ho gaya. Jo page khola hai wahan paste kar, phir approve kar.", spoken: lang == .english ? "I copied the code. Paste it on the page I opened, then approve it." : "Code copy कर दिया है। जो page खोला है, वहाँ paste करके approve कर।", lang: lang, asking: true, kept: "(started the GitHub sign-in)")
   }
 
   // MARK: Security
@@ -778,7 +785,7 @@ struct Reply: Sendable { var shown: String, spoken: String, lang: Lang, asking =
     if urls.count > 1 { return which(urls, lang) }
     if open { return try await show(first, lang) }
     let folder = first.deletingLastPathComponent().lastPathComponent
-    return ask(.which([first]), Reply(shown: lang == .english ? "\(first.lastPathComponent), in \(folder). Open it?" : "\(first.lastPathComponent), \(folder) mein hai. Khol doon?", spoken: lang == .english ? "Found it. Should I open it?" : "मिल गई। खोल दूँ?", lang: lang, asking: true, yesNo: true))
+    return ask(.which([first]), Reply(shown: lang == .english ? "\(first.lastPathComponent), in \(folder). Open it?" : "\(first.lastPathComponent), \(folder) mein hai. Khol doon?", spoken: lang == .english ? "Found \(first.deletingPathExtension().lastPathComponent). Should I open it?" : "\(first.deletingPathExtension().lastPathComponent) मिल गई। खोल दूँ?", lang: lang, asking: true, yesNo: true))
   }
 
   private func weather(_ place: String?, _ tomorrow: Bool, _ lang: Lang) async throws -> Reply {
